@@ -1,0 +1,17 @@
+{
+  "name": "3dbridge",
+  "private": true,
+  "version": "2.0.0",
+  "scripts": {
+    "dev": "vite",
+    "prebuild": "node scripts/gen-assets.mjs",
+    "build": "vite build",
+    "preview": "node scripts/preview.mjs"
+  },
+  "dependencies": {
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.3"
+  }
+}
