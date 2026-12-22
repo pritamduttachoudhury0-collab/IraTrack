@@ -6,7 +6,8 @@
     "dev": "vite",
     "prebuild": "node scripts/gen-assets.mjs",
     "build": "vite build",
-    "preview": "node scripts/preview.mjs"
+    "preview": "node scripts/preview.mjs",
+    "img2glb": "node scripts/img2glb.mjs"
   },
   "dependencies": {
     "three": "0.160.0"

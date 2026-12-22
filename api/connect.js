@@ -56,12 +56,24 @@ module.exports = (req, res) => {
         'Push ONLY the changed files to branch main (GitHub Contents API with a token, or git push).',
         'Vercel builds automatically if createDeployments is enabled; otherwise call create_deployment with git_source {type:"github", ref:"main", repoId:"1505278017"}.',
         'Commit binary assets (.glb/.png/.wav) directly under public/assets/ — never inline them.',
+        'Mint models from images: node scripts/img2glb.mjs art.png public/assets/models/x.glb --mode relief|extrude|voxel, then commit the .glb.',
         'Lazy realms: dynamic import() from src/game/index.js so each realm becomes its own chunk.'
       ]
     },
     save: {
       api: 'bridge.save.get/set/remove — async, JSON-serialized, localStorage-backed, namespaced 3dbridge:*',
       swap: 'keep signatures; replace body with Supabase client for cloud saves'
+    },
+    modelGen: {
+      script: 'scripts/img2glb.mjs — zero-dependency image → GLB (node scripts/img2glb.mjs <in.png> <out.glb>)',
+      modes: {
+        relief: 'smooth luminance heightfield — terrain, plaques, medallions (default)',
+        extrude: 'flat silhouette slab — alpha cutout or --threshold luminance — logos, icons',
+        voxel: 'quantized stepped columns (--steps N) — blocky pixel-art look'
+      },
+      options: '--size N grid resolution (default 128), --height H relief depth (default 0.28), --threshold T (default 0.5), --steps N (default 6)',
+      input: '8-bit non-interlaced PNG; convert other formats first: magick in.jpg out.png',
+      output: 'GLB with per-vertex colors — load with GLTFLoader from bridge.assets.url("models/<name>.glb")'
     },
     tokenPanel: 'open /?bridge=1 or press Ctrl+Shift+B',
     contract: {

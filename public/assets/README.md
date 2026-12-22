@@ -16,4 +16,5 @@ Rules for agents:
   Large files (>50 MB): Git LFS or Supabase Storage (keep the URL in a small JSON next to it).
 - `scripts/gen-assets.mjs` regenerates the demo set (`--force` to overwrite);
   committed copies win — the generator only fills gaps.
+- Mint models from any PNG: `node scripts/img2glb.mjs in.png models/out.glb --mode relief|extrude|voxel` (zero deps).
 - Keep total repo weight sane: compress textures (KTX2/WebP), prefer Draco/meshopt for .glb.

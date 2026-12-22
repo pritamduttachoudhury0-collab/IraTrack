@@ -69,6 +69,21 @@ Every realm owns its canvas/renderer and must implement `dispose()`.
 Binary assets (`.glb`, textures, audio) live in `public/assets/**` and are committed as-is —
 or regenerate the demo set with `node scripts/gen-assets.mjs --force`.
 
+## Model generation (image → 3D)
+
+Any PNG becomes a game-ready GLB — zero dependencies, no API keys:
+
+```bash
+node scripts/img2glb.mjs art.png public/assets/models/art.glb --mode relief     # smooth heightfield — terrain, plaques
+node scripts/img2glb.mjs logo.png public/assets/models/logo.glb --mode extrude  # flat silhouette slab — logos, icons
+node scripts/img2glb.mjs sprite.png public/assets/models/blocky.glb --mode voxel --steps 6   # blocky pixel-art
+```
+
+- Options: `--size N` grid resolution (default 128), `--height H` relief depth, `--threshold T` extrude cut, `--steps N` voxel levels
+- Input: 8-bit non-interlaced PNG (convert first: `magick in.jpg out.png`)
+- Output: `.glb` with per-vertex colors → commit to `public/assets/models/`, load with `GLTFLoader` + `bridge.assets.url(...)`
+- Proven live: `public/assets/models/dragon-crest.glb` (minted from concept art, floating in the sky realm)
+
 ## Auth
 
 - `BRIDGE_TOKEN` is a Vercel env var (production+preview). `/api/connect` timing-safe-compares it.

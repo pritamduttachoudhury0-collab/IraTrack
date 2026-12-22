@@ -32,6 +32,15 @@ export async function createSkyRealm(bridge, { hud, color, onExit }) {
   prism.position.set(0, 6, -14);
   scene.add(prism);
 
+  // generated asset: image → GLB via scripts/img2glb.mjs (dragon crest, relief mode)
+  const crestGltf = await new GLTFLoader().loadAsync(bridge.assets.url('models/dragon-crest.glb'));
+  const crestPivot = new THREE.Group();
+  crestPivot.position.set(4, 3.6, -10);
+  crestGltf.scene.rotation.x = Math.PI / 2 - 0.12; // stand the heightfield up like a medallion
+  crestGltf.scene.scale.setScalar(5.5);
+  crestPivot.add(crestGltf.scene);
+  scene.add(crestPivot);
+
   // central island (walkable) + floating decoration
   const islandTop = new THREE.Mesh(
     new THREE.CylinderGeometry(28, 28, 1, 48),
@@ -80,6 +89,8 @@ export async function createSkyRealm(bridge, { hud, color, onExit }) {
     player.update(dt, controls);
     prism.rotation.y += dt * 0.8;
     prism.position.y = 6 + Math.sin(t * 1.4) * 0.7;
+    crestPivot.rotation.y += dt * 0.5;
+    crestPivot.position.y = 8 + Math.sin(t * 1.1 + 1.3) * 0.6;
     for (let i = 0; i < decor.length; i++) decor[i].rotation.y += dt * (0.1 + i * 0.01);
     renderer.render(scene, player.camera);
   });
