@@ -32,9 +32,9 @@ module.exports = (req, res) => {
     repo: {
       provider: 'github',
       org: 'pritamduttachoudhury0-collab',
-      name: '3D-Bridge-',
+      name: 'IraTrack',
       branch: 'main',
-      repoId: '1505278017'
+      repoId: '1341904284'
     },
     build: {
       tool: 'vite',
@@ -54,7 +54,7 @@ module.exports = (req, res) => {
       method: 'github_git',
       steps: [
         'Push ONLY the changed files to branch main (GitHub Contents API with a token, or git push).',
-        'Vercel builds automatically if createDeployments is enabled; otherwise call create_deployment with git_source {type:"github", ref:"main", repoId:"1505278017"}.',
+        'Vercel builds automatically if createDeployments is enabled; otherwise call create_deployment with git_source {type:"github", ref:"main", repoId:"1341904284"}.',
         'Commit binary assets (.glb/.png/.wav) directly under public/assets/ — never inline them.',
         'Mint models from images: node scripts/img2glb.mjs art.png public/assets/models/x.glb --mode relief|extrude|voxel, then commit the .glb.',
         'Lazy realms: dynamic import() from src/game/index.js so each realm becomes its own chunk.'
