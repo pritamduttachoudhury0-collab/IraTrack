@@ -89,8 +89,8 @@ export async function createSkyRealm(bridge, { hud, color, onExit }) {
     player.update(dt, controls);
     prism.rotation.y += dt * 0.8;
     prism.position.y = 6 + Math.sin(t * 1.4) * 0.7;
-    crestPivot.rotation.y += dt * 0.5;
-    crestPivot.position.y = 8 + Math.sin(t * 1.1 + 1.3) * 0.6;
+    crestPivot.rotation.y = Math.sin(t * 0.6) * 0.5; // oscillate ±28° — always face-on, never edge-on
+    crestPivot.position.y = 3.6 + Math.sin(t * 1.1 + 1.3) * 0.4;
     for (let i = 0; i < decor.length; i++) decor[i].rotation.y += dt * (0.1 + i * 0.01);
     renderer.render(scene, player.camera);
   });
