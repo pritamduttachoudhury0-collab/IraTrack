@@ -15,12 +15,14 @@ import { createGLBHero } from './world/glbHero.js';
 import { createSkyAndParticles } from './world/skyAndFx.js';
 import { buildHeaven } from './world/heavenBuilder.js';
 import { buildGrandHall } from './world/grandHallBuilder.js';
+import { buildVerdantRealm, buildInfernalRealm } from './world/realmBuilder.js';
 import { createPickups } from './world/pickups.js';
 import { createCombatSystem } from './world/combatSystem.js';
 import { createPlayerController } from './world/playerController.js';
 import { createCharacterSelect } from './ui/characterSelect.js';
 import { createDialogueBox } from './ui/dialogue.js';
 import { createHolyBag } from './ui/holyBag.js';
+import { createPortalSanctum } from './ui/portalSanctum.js';
 import { createHud } from './ui/hud.js';
 
 const app = document.getElementById('app');
@@ -93,9 +95,12 @@ const audio = createAudio(masterState.get().settings);
 const skyFx = createSkyAndParticles(scene);
 const heaven = buildHeaven(scene, fx);
 const grandHall = buildGrandHall(scene, fx);
+const verdantRealm = buildVerdantRealm(scene, fx);
+const infernalRealm = buildInfernalRealm(scene, fx);
 const pickups = createPickups(scene, masterState.get().collected);
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true, passive: true });
-let zone = 'plaza'; // 'plaza' | 'hall'
+let zone = 'plaza'; // 'plaza' | 'hall' | 'verdant' | 'infernal'
+let realmMinionsLeft = 0;
 let playerDead = false;
 let hurtInvuln = 0;
 let skillCd1 = 0;
@@ -163,14 +168,19 @@ const inventory = createInventory({
 });
 inventory.load(masterState.get().bag);
 
-// --- Controller (dynamically switches colliders between Plaza & Grand Hall!) ---
+// --- Controller (dynamically switches colliders across Plaza, Hall & Realms!) ---
 const controller = createPlayerController({
   dom: renderer.domElement,
   camera,
-  getColliders: () => (zone === 'hall' ? grandHall.colliders : heaven.colliders)
+  getColliders: () => {
+    if (zone === 'hall') return grandHall.colliders;
+    if (zone === 'verdant') return verdantRealm.colliders;
+    if (zone === 'infernal') return infernalRealm.colliders;
+    return heaven.colliders;
+  }
 });
 
-// --- Phase 3 Dialogue Box & Phase 4 Separate Holy Bag ---
+// --- Phase 3 Dialogue Box, Phase 4 Holy Bag & Phase 5 Portal Sanctum ---
 const dialogue = createDialogueBox({
   container: app,
   onModalChange: (isOpen) => {
@@ -186,6 +196,17 @@ const holyBag = createHolyBag({
     if (isOpen) audio.playTap();
   }
 });
+const portalSanctum = createPortalSanctum({
+  container: app,
+  state: masterState,
+  callbacks: {
+    onTravel: (dest) => enterZone(dest),
+    onModalChange: (isOpen) => {
+      controller.setInputBlocked(isOpen || playerDead);
+      if (isOpen) audio.playTap();
+    }
+  }
+});
 
 // --- Phase 4 Combat System (Corrupted Wisps + Rift Warden Sanctuary Trial Mini-Boss) ---
 const combat = createCombatSystem({
@@ -194,7 +215,7 @@ const combat = createCombatSystem({
   container: app,
   callbacks: {
     onPlayerHit(dmg, fromPos) {
-      if (playerDead || hurtInvuln > 0 || dialogue.isOpen() || holyBag.isOpen()) return;
+      if (playerDead || hurtInvuln > 0 || dialogue.isOpen() || holyBag.isOpen() || portalSanctum.isOpen()) return;
       hurtInvuln = 0.65;
       audio.playHurt();
       hud.triggerHurtFlash();
@@ -212,8 +233,9 @@ const combat = createCombatSystem({
       }
     },
     onEnemyDefeated(enemy) {
-      const xpGain = enemy.isBoss ? 120 : 40;
-      const goldGain = enemy.isBoss ? 80 : 20;
+      const isRealm = enemy.realmTag === 'verdant' || enemy.realmTag === 'infernal';
+      const xpGain = enemy.isBoss ? (isRealm ? 200 : 120) : 45;
+      const goldGain = enemy.isBoss ? (isRealm ? 160 : 80) : 25;
       inventory.addItem('gold_coin', goldGain);
       const { leveledUp, level } = masterState.addXp(xpGain);
       if (leveledUp) {
@@ -221,6 +243,49 @@ const combat = createCombatSystem({
         hud.showToast(`✦ LEVEL UP! Now Lv. ${level} (+HP, +MP, +ATK)`, 3400);
       } else {
         hud.showToast(`Defeated ${enemy.name}! (+${xpGain} XP, +${goldGain} Gold)`, 2400);
+      }
+
+      if (isRealm) {
+        if (enemy.isBoss) {
+          hud.setBoss(null);
+          audio.playCrystal();
+          const crystalKey = enemy.realmTag === 'verdant' ? 'life' : 'flame';
+          const crystalName = enemy.realmTag === 'verdant' ? 'Crystal of Life' : 'Crystal of Flame';
+          masterState.setHolyCrystal(crystalKey, true);
+          inventory.addItem(enemy.realmTag === 'verdant' ? 'health_potion' : 'mana_potion', 2);
+          inventory.addItem('sky_crystal', 2);
+
+          const crystals = masterState.get().holyBag.crystals;
+          const p6Done = (crystals.life ? 1 : 0) + (crystals.flame ? 1 : 0);
+          masterState.setObjective(
+            p6Done >= 2 ? 'Return to Lumina (2 Crystals Reclaimed!)' : 'Reclaim Life & Flame Crystals',
+            p6Done,
+            2,
+            'reclaim_p6'
+          );
+
+          dialogue.open([
+            {
+              avatarKey: 'lumina',
+              name: 'Arch-Fairy Lumina',
+              title: 'Voice of the Sanctum',
+              text: `✦ ${crystalName} reclaimed! It now shines inside your Holy Bag (${p6Done} / 2 for this chapter). Return through the south portal to witness Heaven begin to heal!`,
+              choices: [
+                { label: 'Open Holy Bag', onPick: () => holyBag.open() },
+                { label: 'Return to Heaven', onPick: () => enterZone('plaza') },
+                { label: 'Stay in Realm', onPick: () => {} }
+              ]
+            }
+          ]);
+        } else {
+          realmMinionsLeft = Math.max(0, realmMinionsLeft - 1);
+          if (realmMinionsLeft === 0) {
+            combat.spawnRealmBoss(enemy.realmTag);
+            const bossTitle = enemy.realmTag === 'verdant' ? 'Bramble Sovereign' : 'Pyroclast Rex';
+            hud.showToast(`⚠ Monster King awakens: ${bossTitle}!`, 3400);
+          }
+        }
+        return;
       }
 
       if (enemy.isBoss) {
@@ -234,7 +299,7 @@ const combat = createCombatSystem({
             avatarKey: 'lumina',
             name: 'Arch-Fairy Lumina',
             title: 'Voice of the Sanctum',
-            text: 'Magnificent! You vanquished the Rift Warden. Your Holy Bag is now awakened — return to the Grand Hall when you are ready for what comes next!'
+            text: 'Magnificent! You vanquished the Rift Warden. Return to the Grand Hall right away — the Seal of Heaven is cracking!'
           }
         ]);
       } else {
@@ -262,17 +327,30 @@ function applyHeavenState(hs) {
   scene.environment = ruined ? envMaps.destroyed : envMaps.beautiful;
 
   if (ruined) {
-    scene.fog.color.setHex(0x7c201b);
-    scene.fog.near = 52;
-    scene.fog.far = 195;
-    hemi.color.setHex(0xe86852);
-    hemi.groundColor.setHex(0x4c1e18);
-    hemi.intensity = 1.15;
-    sun.color.setHex(0xff9264);
-    sun.intensity = 1.85;
-    rim.color.setHex(0xff4c2c);
-    renderer.toneMappingExposure = 0.88;
-    if (bloom) { bloom.strength = 0.26; bloom.threshold = 0.92; }
+    // Progressive Heaven healing glow as crystals are reclaimed!
+    const cr = masterState.get().holyBag?.crystals || {};
+    const reclaimed = Object.values(cr).filter(Boolean).length;
+    if (reclaimed >= 2) {
+      scene.fog.color.setHex(0xb87654); // hopeful amber-dawn horizon
+      scene.fog.near = 68; scene.fog.far = 225;
+      hemi.color.setHex(0xffc292); hemi.intensity = 1.05;
+      sun.color.setHex(0xffd088); sun.intensity = 1.75;
+      renderer.toneMappingExposure = 0.94;
+    } else if (reclaimed === 1) {
+      scene.fog.color.setHex(0x9a4032); // softening twilight crimson
+      scene.fog.near = 60; scene.fog.far = 208;
+      hemi.color.setHex(0xf28c6c); hemi.intensity = 1.1;
+      sun.color.setHex(0xffad72); sun.intensity = 1.8;
+      renderer.toneMappingExposure = 0.9;
+    } else {
+      scene.fog.color.setHex(0x7c201b);
+      scene.fog.near = 52; scene.fog.far = 195;
+      hemi.color.setHex(0xe86852); hemi.groundColor.setHex(0x4c1e18); hemi.intensity = 1.15;
+      sun.color.setHex(0xff9264); sun.intensity = 1.85;
+      rim.color.setHex(0xff4c2c);
+      renderer.toneMappingExposure = 0.88;
+    }
+    if (bloom) { bloom.strength = 0.24; bloom.threshold = 0.95; }
   } else {
     scene.fog.color.setHex(0xbde0ff);
     scene.fog.near = 98;
@@ -320,19 +398,67 @@ function collectWorldItem(pickup) {
   return true;
 }
 
+let fallTimer = 0;
+function triggerFallOfHeaven() {
+  clearTimeout(fallTimer);
+  audio.playFall();
+  hud.triggerFallFlash();
+  masterState.setFlag('heavenFallen', true);
+  applyHeavenState('destroyed');
+  pickups.setVisible(false);
+  const crystals = masterState.get().holyBag?.crystals || {};
+  const p6Done = (crystals.life ? 1 : 0) + (crystals.flame ? 1 : 0);
+  masterState.setObjective('Reclaim Life & Flame Crystals', p6Done, 2, 'reclaim_p6');
+  hud.syncState();
+
+  fallTimer = setTimeout(() => {
+    if (portalSanctum.isOpen() || holyBag.isOpen()) return;
+    dialogue.open([
+      {
+        avatarKey: 'lumina',
+        name: 'Arch-Fairy Lumina',
+        title: 'Elder of the Fairies',
+        text: 'NO!! The crimson beam shattered the Great Seal! Heaven has fallen into ruin — and the seven Celestial Crystals have scattered into the seven realms!'
+      },
+      {
+        avatarKey: 'lumina',
+        name: 'Arch-Fairy Lumina',
+        title: 'Elder of the Fairies',
+        text: 'I have unlocked the Portal Sanctum (tap the glowing portal icon or press P). Journey to the Verdant & Infernal Realms first to reclaim Life and Flame!',
+        choices: [
+          { label: 'Open Portal Sanctum', onPick: () => portalSanctum.open() },
+          { label: 'Inspect Holy Bag', onPick: () => holyBag.open() }
+        ]
+      }
+    ]);
+  }, 420);
+}
+
 function enterZone(nextZone) {
-  zone = nextZone === 'hall' ? 'hall' : 'plaza';
+  clearTimeout(fallTimer);
+  dialogue.close();
+  holyBag.close();
+  portalSanctum.close();
+  zone = ['hall', 'verdant', 'infernal'].includes(nextZone) ? nextZone : 'plaza';
+  const inPlaza = zone === 'plaza';
   const inHall = zone === 'hall';
-  heaven.setVisible(!inHall);
-  pickups.setVisible(!inHall && masterState.get().heavenState === 'beautiful');
-  combat.setVisible(!inHall);
+  const inVerdant = zone === 'verdant';
+  const inInfernal = zone === 'infernal';
+
+  heaven.setVisible(inPlaza);
   grandHall.setVisible(inHall);
-  controller.setZoneClamp(inHall ? grandHall.clampPosition : null);
-  controller.setCameraClamp(inHall ? grandHall.clampCamera : null);
-  controller.setFloorHeight(inHall ? grandHall.getFloorY : null);
+  verdantRealm.setVisible(inVerdant);
+  infernalRealm.setVisible(inInfernal);
+  pickups.setVisible(inPlaza && masterState.get().heavenState === 'beautiful');
+  combat.setVisible(!inHall);
+  skyFx.setDestroyed(inInfernal || (inPlaza && masterState.get().heavenState === 'destroyed'));
+  hud.setBoss(null);
   audio.playPortal();
 
   if (inHall) {
+    controller.setZoneClamp(grandHall.clampPosition);
+    controller.setCameraClamp(grandHall.clampCamera);
+    controller.setFloorHeight(grandHall.getFloorY);
     scene.fog.near = 68;
     scene.fog.far = 190;
     controller.teleport(0, 12.6, 0, 0);
@@ -342,7 +468,35 @@ function enterZone(nextZone) {
       masterState.setObjective('Speak with Arch-Fairy Lumina', 0, 1, 'talk_lumina');
     }
     hud.showToast('Entered Citadel Grand Hall', 2200);
+  } else if (inVerdant || inInfernal) {
+    const realm = inVerdant ? verdantRealm : infernalRealm;
+    const sc = realm.skyConfig;
+    controller.setZoneClamp((p) => {
+      const r = Math.hypot(p.x, p.z);
+      if (r > 22.8) { p.x = (p.x / r) * 22.8; p.z = (p.z / r) * 22.8; }
+    });
+    controller.setCameraClamp(null);
+    controller.setFloorHeight(null);
+    scene.fog.color.setHex(sc.fogColor);
+    scene.fog.near = sc.fogNear;
+    scene.fog.far = sc.fogFar;
+    hemi.color.setHex(sc.hemiSky);
+    hemi.groundColor.setHex(sc.hemiGround);
+    hemi.intensity = sc.hemiInt;
+    sun.color.setHex(sc.sunColor);
+    sun.intensity = sc.sunInt;
+    renderer.toneMappingExposure = sc.exposure;
+
+    controller.teleport(0, 15.2, 0, 0);
+    camera.position.set(0, 3.0, 20.8);
+    realmMinionsLeft = 2;
+    combat.spawnRealmMinions(zone);
+    hud.showToast(`⚔ Entered ${realm.name}! Defeat its guardians to summon the Monster King!`, 3400);
   } else {
+    combat.clearEnemies();
+    controller.setZoneClamp(null);
+    controller.setCameraClamp(null);
+    controller.setFloorHeight(null);
     applyHeavenState(masterState.get().heavenState);
     controller.teleport(0, -19.5, Math.PI, Math.PI);
     hud.showToast('Heaven Central Plaza', 2000);
@@ -395,6 +549,14 @@ function getNearbyInteractable() {
     return null;
   }
 
+  if (zone === 'verdant' || zone === 'infernal') {
+    const realm = zone === 'verdant' ? verdantRealm : infernalRealm;
+    if (Math.hypot(p.x - realm.returnGatePos.x, p.z - realm.returnGatePos.z) < 4.2) {
+      return { id: 'exit_realm', label: 'Return', sub: 'Heaven Citadel' };
+    }
+    return null;
+  }
+
   // Plaza interactions: collectibles -> Grand Hall Portal -> Royal Guard
   if (masterState.get().heavenState === 'beautiful') {
     const nearbyPickup = pickups.getNearby(p, 3.2);
@@ -424,7 +586,7 @@ function handleInteract() {
     enterZone('hall');
     return;
   }
-  if (target.id === 'exit_hall') {
+  if (target.id === 'exit_hall' || target.id === 'exit_realm') {
     enterZone('plaza');
     return;
   }
@@ -479,13 +641,35 @@ function handleInteract() {
     ]);
   } else if (target.id === 'lumina') {
     const flags = masterState.get().flags || {};
-    if (flags.trialCleared) {
+    if (flags.heavenFallen) {
+      const cr = masterState.get().holyBag?.crystals || {};
+      const p6Done = (cr.life ? 1 : 0) + (cr.flame ? 1 : 0);
       dialogue.open([
         {
           avatarKey: 'lumina',
           name: 'Arch-Fairy Lumina',
           title: 'Elder of the Fairies',
-          text: 'You have proven your heart and steel against the Rift Warden. Rest inside the Grand Hall — dark skies loom ahead in the next chapter of Elysium.'
+          text: p6Done >= 2
+            ? 'Both the Crystal of Life and Crystal of Flame shine once more! Already the dawn breaks across Heaven’s ruined horizon. Five realms remain ahead!'
+            : `The sky awaits its light. Reclaim the Crystals of Life & Flame (${p6Done} / 2) through the Portal Sanctum!`,
+          choices: [
+            { label: 'Open Portal Sanctum', onPick: () => portalSanctum.open() },
+            { label: 'Open Holy Bag', onPick: () => holyBag.open() },
+            { label: 'Stay here', onPick: () => {} }
+          ]
+        }
+      ]);
+    } else if (flags.trialCleared) {
+      dialogue.open([
+        {
+          avatarKey: 'lumina',
+          name: 'Arch-Fairy Lumina',
+          title: 'Elder of the Fairies',
+          text: 'You have proven your heart and steel against the Rift Warden. Wait — do you feel that tremor beneath the marble? The Great Seal is fracturing!',
+          choices: [
+            { label: 'Witness the Fall of Heaven', onPick: () => triggerFallOfHeaven() },
+            { label: 'Wait a moment', onPick: () => {} }
+          ]
         }
       ]);
     } else {
@@ -525,9 +709,9 @@ const hud = createHud({
     onRunToggle: (v) => controller.setRunning(v),
     onJump: () => { if (controller.jump()) audio.playJump(); },
     onAttack() {
-      if (playerDead || dialogue.isOpen() || holyBag.isOpen()) return;
+      if (playerDead || dialogue.isOpen() || holyBag.isOpen() || portalSanctum.isOpen()) return;
       activeHero?.triggerAttack();
-      if (zone === 'plaza') {
+      if (zone !== 'hall') {
         const hits = combat.playerMeleeAttack(controller.getPos(), controller.getYaw(), masterState.get().atk || 18);
         if (hits > 0) audio.playHit();
         else audio.playAttack();
@@ -537,8 +721,22 @@ const hud = createHud({
     },
     onSkill: triggerSkill,
     onOpenHolyBag: () => {
+      clearTimeout(fallTimer);
+      dialogue.close();
+      portalSanctum.close();
       if (holyBag.isOpen()) holyBag.close();
       else holyBag.open();
+    },
+    onOpenPortal: () => {
+      if (!masterState.get().flags?.heavenFallen) {
+        hud.showToast('Portal Sanctum unlocks during Act I climax (Fall of Heaven).', 2400);
+        return;
+      }
+      clearTimeout(fallTimer);
+      dialogue.close();
+      holyBag.close();
+      if (portalSanctum.isOpen()) portalSanctum.close();
+      else portalSanctum.open();
     },
     onRespawn: () => {
       playerDead = false;
@@ -603,6 +801,8 @@ function enterSelect() {
   heaven.setVisible(true);
   heaven.setNpcsVisible(false);
   grandHall.setVisible(false);
+  verdantRealm.setVisible(false);
+  infernalRealm.setVisible(false);
   pickups.setVisible(false);
   combat.setVisible(false);
   if (activeHero) activeHero.root.visible = false;
@@ -612,6 +812,7 @@ function enterSelect() {
   controller.setEnabled(false);
   dialogue.close();
   holyBag.close();
+  portalSanctum.close();
   selectUi.sync(masterState.get().characterId);
   selectUi.setVisible(true);
   hud.setVisible(false);
@@ -628,6 +829,9 @@ function enterPlay() {
   heaven.setVisible(true);
   heaven.setNpcsVisible(true);
   grandHall.setVisible(false);
+  verdantRealm.setVisible(false);
+  infernalRealm.setVisible(false);
+  portalSanctum.close();
   pickups.setVisible(masterState.get().heavenState === 'beautiful');
   combat.setVisible(true);
   selectUi.setVisible(false);
@@ -669,6 +873,8 @@ function frame(now) {
   skyFx.update(dt);
   heaven.update(dt);
   grandHall.update(dt);
+  verdantRealm.update(dt);
+  infernalRealm.update(dt);
   pickups.update(dt);
   if (hurtInvuln > 0) hurtInvuln -= dt;
   if (skillCd1 > 0) skillCd1 = Math.max(0, skillCd1 - dt);
@@ -686,9 +892,9 @@ function frame(now) {
     positionSelectCamera();
   } else {
     controller.update(dt, activeHero);
-    const pausedOrModal = dialogue.isOpen() || holyBag.isOpen() || playerDead;
-    combat.update(dt, controller.getPos(), zone === 'plaza' && !pausedOrModal);
-    hud.setBoss(zone === 'plaza' ? combat.getActiveBoss() : null);
+    const pausedOrModal = dialogue.isOpen() || holyBag.isOpen() || portalSanctum.isOpen() || playerDead;
+    combat.update(dt, controller.getPos(), zone !== 'hall' && !pausedOrModal);
+    hud.setBoss(zone !== 'hall' ? combat.getActiveBoss() : null);
     hud.setSkillCooldowns(skillCd1, skillCd2);
 
     // Auto-collect if hero walks directly onto a celestial pickup on the plaza
@@ -700,14 +906,14 @@ function frame(now) {
     hud.drawMinimap(
       controller.getPos(),
       controller.getYaw(),
-      heaven.getHeavenState(),
+      zone === 'verdant' ? 'beautiful' : (zone === 'infernal' ? 'destroyed' : heaven.getHeavenState()),
       zone === 'plaza' ? heaven.guardPos : null,
       zone === 'plaza' ? pickups.getActivePositions() : [],
       {
         zone,
-        hallDoorPos: heaven.hallDoorPos,
+        hallDoorPos: zone === 'plaza' ? heaven.hallDoorPos : (zone === 'verdant' || zone === 'infernal' ? { x: 0, z: 18.2 } : null),
         luminaPos: grandHall.luminaPos,
-        enemyDots: zone === 'plaza' ? combat.getEnemyPositions() : []
+        enemyDots: zone !== 'hall' ? combat.getEnemyPositions() : []
       }
     );
   }
@@ -733,10 +939,15 @@ window.__ELYSIUM__ = {
   getPickups: () => pickups.getActivePositions(),
   enterZone,
   getZone: () => zone,
-  openHolyBag: () => holyBag.open(),
+  openHolyBag: () => { clearTimeout(fallTimer); dialogue.close(); portalSanctum.close(); holyBag.open(); },
   closeHolyBag: () => holyBag.close(),
   startTrial: startSanctumTrial,
   spawnBoss: () => combat.spawnBoss(),
+  spawnRealmBoss: (id) => combat.spawnRealmBoss(id),
+  triggerFallOfHeaven,
+  openPortalSanctum: () => { clearTimeout(fallTimer); dialogue.close(); holyBag.close(); portalSanctum.open(); },
+  closePortalSanctum: () => portalSanctum.close(),
+  claimCrystal: (k) => { masterState.setHolyCrystal(k, true); applyHeavenState(masterState.get().heavenState); },
   getEnemyCount: () => combat.getEnemyCount(),
   getBoss: () => combat.getActiveBoss(),
   triggerSkill,

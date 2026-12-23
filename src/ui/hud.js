@@ -24,6 +24,7 @@ const ICON_ROTATE = `<svg viewBox="0 0 64 64" fill="none" stroke="#ffe694" strok
 const ICON_HOLY = `<svg viewBox="0 0 24 24" fill="none" stroke="#ffe68c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12,2 15,9 22,12 15,15 12,22 9,15 2,12 9,9" fill="rgba(255,224,110,0.28)"/></svg>`;
 const ICON_SKILL1 = `<svg viewBox="0 0 24 24" fill="none" stroke="#9cf2ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18C8 10 14 6 20 5"/><path d="M6 20C10 14 15 10 21 9" opacity="0.65"/><circle cx="19" cy="6" r="1.5" fill="#fff"/></svg>`;
 const ICON_SKILL2 = `<svg viewBox="0 0 24 24" fill="none" stroke="#ffe484" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="rgba(255,230,130,0.45)"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>`;
+const ICON_PORTAL = `<svg viewBox="0 0 24 24" fill="none" stroke="#9cf2ff" stroke-width="2.2"><ellipse cx="12" cy="12" rx="7" ry="9"/><ellipse cx="12" cy="12" rx="3.4" ry="5" stroke="#ffe68c" stroke-width="1.8"/></svg>`;
 
 const TABS = [
   { id: 'bag', label: 'Bag', icon: ITEM_ICONS.bag },
@@ -88,6 +89,9 @@ export function createHud({ container, state, inventory, callbacks }) {
         <button class="hud-round-btn holy-btn" data-role="holy" type="button" title="Holy Bag (H)">
           ${ICON_HOLY}
         </button>
+        <button class="hud-round-btn portal-btn hidden" data-role="portal" type="button" title="Portal Sanctum (P)">
+          ${ICON_PORTAL}
+        </button>
       </div>
     </div>
 
@@ -121,6 +125,7 @@ export function createHud({ container, state, inventory, callbacks }) {
     </div>
 
     <div class="hurt-vignette hidden" data-role="hurt"></div>
+    <div class="fall-flash hidden" data-role="fall"></div>
 
     <button class="hud-interact hidden" data-role="interact" type="button">
       <span class="hud-interact-ico">${ICON_TALK}</span>
@@ -262,12 +267,14 @@ export function createHud({ container, state, inventory, callbacks }) {
   const objProg = root.querySelector('[data-role="obj-prog"]');
   const bagBtn = root.querySelector('[data-role="bag"]');
   const holyBtn = root.querySelector('[data-role="holy"]');
+  const portalBtn = root.querySelector('[data-role="portal"]');
   const runBtn = root.querySelector('[data-role="run"]');
   const skill1Btn = root.querySelector('[data-role="skill1"]');
   const skill2Btn = root.querySelector('[data-role="skill2"]');
   const cd1El = root.querySelector('[data-role="cd1"]');
   const cd2El = root.querySelector('[data-role="cd2"]');
   const hurtEl = root.querySelector('[data-role="hurt"]');
+  const fallEl = root.querySelector('[data-role="fall"]');
   const fsBtn = root.querySelector('[data-role="fullscreen"]');
   const fsLabel = pauseModal.querySelector('[data-role="fs-label"]');
   const mapCv = root.querySelector('[data-role="map"]');
@@ -361,6 +368,7 @@ export function createHud({ container, state, inventory, callbacks }) {
     xpFill.style.width = `${Math.min(100, Math.round(((s.xp || 0) / (s.xpNext || 100)) * 100))}%`;
     objTitle.textContent = s.objective.text;
     objProg.textContent = `${s.objective.done} / ${s.objective.total}`;
+    portalBtn.classList.toggle('hidden', !(s.flags?.heavenFallen));
     heavenLabel.textContent = s.heavenState === 'destroyed'
       ? 'Restore Beautiful Heaven'
       : 'Preview Destroyed Heaven';
@@ -665,6 +673,7 @@ export function createHud({ container, state, inventory, callbacks }) {
 
   bagBtn.addEventListener('click', () => (bagModal.classList.contains('hidden') ? openBag() : closeBag()));
   holyBtn.addEventListener('click', () => callbacks.onOpenHolyBag?.());
+  portalBtn.addEventListener('click', () => callbacks.onOpenPortal?.());
   root.querySelector('[data-role="pause"]').addEventListener('click', () => openPause('main'));
   fsBtn.addEventListener('click', toggleFullscreen);
   bagModal.querySelector('[data-role="bag-close"]').addEventListener('click', closeBag);
@@ -753,6 +762,8 @@ export function createHud({ container, state, inventory, callbacks }) {
       callbacks.onSkill?.(2);
     } else if (e.code === 'KeyH') {
       callbacks.onOpenHolyBag?.();
+    } else if (e.code === 'KeyP') {
+      callbacks.onOpenPortal?.();
     } else if (e.code === 'Escape') {
       if (!bagModal.classList.contains('hidden')) closeBag();
       else if (!pauseModal.classList.contains('hidden')) closePause();
@@ -807,6 +818,10 @@ export function createHud({ container, state, inventory, callbacks }) {
     clearTimeout(hurtTimer);
     hurtTimer = setTimeout(() => hurtEl.classList.add('hidden'), 260);
   }
+  function triggerFallFlash() {
+    fallEl.classList.remove('hidden');
+    setTimeout(() => fallEl.classList.add('hidden'), 1200);
+  }
   function setBoss(boss) {
     if (!boss) {
       bossBar.classList.add('hidden');
@@ -839,6 +854,7 @@ export function createHud({ container, state, inventory, callbacks }) {
     setBoss,
     setSkillCooldowns,
     triggerHurtFlash,
+    triggerFallFlash,
     showDeath,
     openBag,
     closeBag,

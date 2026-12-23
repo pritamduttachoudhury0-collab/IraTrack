@@ -8,21 +8,26 @@
  */
 import * as THREE from 'three';
 
-function createEnemyMesh(isBoss) {
+function createEnemyMesh(isBoss, theme = null) {
   const g = new THREE.Group();
   const s = isBoss ? 1.85 : 1.0;
 
+  const baseColor = theme?.body ?? (isBoss ? 0x2a1426 : 0x231a34);
+  const emColor = theme?.em ?? (isBoss ? 0x8a102c : 0x521646);
+  const eyeColor = theme?.eye ?? (isBoss ? 0xff422e : 0xff5ca8);
+  const trimColor = theme?.trim ?? (isBoss ? 0xd99e3a : 0x9b4de0);
+
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: isBoss ? 0x2a1426 : 0x231a34,
-    emissive: isBoss ? 0x8a102c : 0x521646,
+    color: baseColor,
+    emissive: emColor,
     emissiveIntensity: 0.72,
     roughness: 0.34,
     metalness: 0.45
   });
-  const coreMat = new THREE.MeshBasicMaterial({ color: isBoss ? 0xff422e : 0xff5ca8 });
+  const coreMat = new THREE.MeshBasicMaterial({ color: eyeColor });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: isBoss ? 0xd99e3a : 0x9b4de0,
-    emissive: isBoss ? 0x883210 : 0x3b126e,
+    color: trimColor,
+    emissive: emColor,
     emissiveIntensity: 0.45,
     metalness: 0.7,
     roughness: 0.3
@@ -158,8 +163,52 @@ export function createCombatSystem({ scene, camera, container, callbacks }) {
     });
   }
 
-  function addEnemy({ id, name, x, z, hp, atk, speed, isBoss }) {
-    const rig = createEnemyMesh(isBoss);
+  function spawnRealmBoss(realmId) {
+    clearEnemies();
+    if (realmId === 'verdant') {
+      addEnemy({
+        id: 'king_verdant',
+        name: 'Bramble Sovereign',
+        x: 0,
+        z: -4.5,
+        hp: 240,
+        atk: 17,
+        speed: 3.6,
+        isBoss: true,
+        realmTag: 'verdant',
+        theme: { body: 0x1d4022, em: 0x1ca84a, eye: 0x86ff9c, trim: 0x94c848 }
+      });
+    } else if (realmId === 'infernal') {
+      addEnemy({
+        id: 'king_infernal',
+        name: 'Pyroclast Rex',
+        x: 0,
+        z: -4.5,
+        hp: 290,
+        atk: 21,
+        speed: 3.9,
+        isBoss: true,
+        realmTag: 'infernal',
+        theme: { body: 0x2c1412, em: 0xd6320e, eye: 0xffd24a, trim: 0xff7828 }
+      });
+    }
+  }
+
+  function spawnRealmMinions(realmId) {
+    clearEnemies();
+    if (realmId === 'verdant') {
+      const theme = { body: 0x204d28, em: 0x1fa854, eye: 0x9cffb4, trim: 0x7be06c };
+      addEnemy({ id: 'vs_1', name: 'Verdant Sprite', x: -6.5, z: 3.5, hp: 65, atk: 10, speed: 3.2, isBoss: false, realmTag: 'verdant', theme });
+      addEnemy({ id: 'vs_2', name: 'Verdant Sprite', x: 6.5, z: 3.5, hp: 65, atk: 10, speed: 3.2, isBoss: false, realmTag: 'verdant', theme });
+    } else if (realmId === 'infernal') {
+      const theme = { body: 0x381814, em: 0xb82e12, eye: 0xffbc42, trim: 0xff6828 };
+      addEnemy({ id: 'cs_1', name: 'Cinder Sentinel', x: -6.8, z: 3.2, hp: 82, atk: 13, speed: 3.4, isBoss: false, realmTag: 'infernal', theme });
+      addEnemy({ id: 'cs_2', name: 'Cinder Sentinel', x: 6.8, z: 3.2, hp: 82, atk: 13, speed: 3.4, isBoss: false, realmTag: 'infernal', theme });
+    }
+  }
+
+  function addEnemy({ id, name, x, z, hp, atk, speed, isBoss, realmTag = null, theme = null }) {
+    const rig = createEnemyMesh(isBoss, theme);
     rig.group.position.set(x, 0, z);
     root.add(rig.group);
     enemies.push({
@@ -170,6 +219,9 @@ export function createCombatSystem({ scene, camera, container, callbacks }) {
       atk,
       speed,
       isBoss,
+      realmTag,
+      theme,
+      baseEm: theme?.em ?? (isBoss ? 0x8a102c : 0x521646),
       homeX: x,
       homeZ: z,
       rig,
@@ -279,8 +331,9 @@ export function createCombatSystem({ scene, camera, container, callbacks }) {
         e.rig.bodyMat.emissive.setHex(0xffffff);
         e.rig.bodyMat.emissiveIntensity = 1.6;
       } else {
-        e.rig.bodyMat.emissive.setHex(e.isBoss ? 0x8a102c : 0x521646);
-        e.rig.bodyMat.emissiveIntensity = 0.72;
+        const enraged = e.isBoss && e.hp < e.maxHp * 0.5;
+        e.rig.bodyMat.emissive.setHex(enraged ? 0xff2810 : e.baseEm);
+        e.rig.bodyMat.emissiveIntensity = enraged ? 1.15 : 0.72;
       }
 
       if (e.state === 'patrol') {
@@ -335,6 +388,8 @@ export function createCombatSystem({ scene, camera, container, callbacks }) {
     root,
     spawnWave,
     spawnBoss,
+    spawnRealmMinions,
+    spawnRealmBoss,
     clearEnemies,
     playerMeleeAttack,
     playerAoeSkill,

@@ -113,6 +113,15 @@ export function createAudio(initialSettings = {}) {
       [523.2, 659.2, 784, 1046.5].forEach((f, idx) => {
         setTimeout(() => tone(f, 0.22, 'triangle', 0.09), idx * 90);
       });
+    },
+    playFall: () => {
+      tone(165, 0.55, 'sawtooth', 0.11, 55);
+      setTimeout(() => tone(123, 0.7, 'sawtooth', 0.09, 44), 160);
+    },
+    playCrystal: () => {
+      [587.3, 880, 1174.6, 1568].forEach((f, idx) => {
+        setTimeout(() => tone(f, 0.28, 'sine', 0.09), idx * 80);
+      });
     }
   };
 }
