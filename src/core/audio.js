@@ -98,6 +98,21 @@ export function createAudio(initialSettings = {}) {
       tone(659.2, 0.14, 'sine', 0.09);
       setTimeout(() => tone(880, 0.16, 'sine', 0.09), 70);
       setTimeout(() => tone(1174.6, 0.24, 'triangle', 0.08), 140);
+    },
+    playHit: () => tone(190, 0.09, 'square', 0.06, 95),
+    playHurt: () => tone(140, 0.18, 'sawtooth', 0.08, 72),
+    playSkill: () => {
+      tone(523.2, 0.14, 'triangle', 0.09, 784);
+      setTimeout(() => tone(1046.5, 0.26, 'sine', 0.08, 523), 70);
+    },
+    playPortal: () => {
+      tone(330, 0.22, 'sine', 0.08, 660);
+      setTimeout(() => tone(660, 0.28, 'triangle', 0.07, 990), 100);
+    },
+    playLevelUp: () => {
+      [523.2, 659.2, 784, 1046.5].forEach((f, idx) => {
+        setTimeout(() => tone(f, 0.22, 'triangle', 0.09), idx * 90);
+      });
     }
   };
 }

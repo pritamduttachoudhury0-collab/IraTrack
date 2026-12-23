@@ -21,6 +21,9 @@ const ICON_FULL_EXIT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 const ICON_JUMP = `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6"/><path d="M6.5 11.5L12 6l5.5 5.5"/><path d="M7 20.5h10"/></svg>`;
 const ICON_TALK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14a3 3 0 0 1-3 3H8l-5 4V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8z"/><circle cx="8.5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1" fill="currentColor" stroke="none"/></svg>`;
 const ICON_ROTATE = `<svg viewBox="0 0 64 64" fill="none" stroke="#ffe694" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="18" y="10" width="28" height="44" rx="5"/><line x1="28" y1="47" x2="36" y2="47"/><path d="M52 24a20 20 0 0 1-6 22"/><polyline points="48 40 46 46 52 46"/></svg>`;
+const ICON_HOLY = `<svg viewBox="0 0 24 24" fill="none" stroke="#ffe68c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12,2 15,9 22,12 15,15 12,22 9,15 2,12 9,9" fill="rgba(255,224,110,0.28)"/></svg>`;
+const ICON_SKILL1 = `<svg viewBox="0 0 24 24" fill="none" stroke="#9cf2ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18C8 10 14 6 20 5"/><path d="M6 20C10 14 15 10 21 9" opacity="0.65"/><circle cx="19" cy="6" r="1.5" fill="#fff"/></svg>`;
+const ICON_SKILL2 = `<svg viewBox="0 0 24 24" fill="none" stroke="#ffe484" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="rgba(255,230,130,0.45)"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>`;
 
 const TABS = [
   { id: 'bag', label: 'Bag', icon: ITEM_ICONS.bag },
@@ -46,6 +49,7 @@ export function createHud({ container, state, inventory, callbacks }) {
             <span class="hud-bar-ico">${ICON_DIAMOND}</span>
             <div class="hud-bar mp"><i data-role="mp" style="width:100%"></i></div>
           </div>
+          <div class="hud-bar xp" title="Experience"><i data-role="xp" style="width:0%"></i></div>
         </div>
       </div>
       <div class="hud-obj">
@@ -64,6 +68,14 @@ export function createHud({ container, state, inventory, callbacks }) {
       </div>
     </div>
 
+    <div class="hud-boss hidden" data-role="boss-bar">
+      <div class="hud-boss-head">
+        <b data-role="boss-name">Rift Warden</b>
+        <span data-role="boss-hp-txt">185 / 185</span>
+      </div>
+      <div class="hud-boss-track"><i data-role="boss-fill" style="width:100%"></i></div>
+    </div>
+
     <div class="hud-tr">
       <div class="hud-minimap"><canvas width="180" height="180" data-role="map"></canvas></div>
       <div class="hud-tr-btns">
@@ -72,6 +84,9 @@ export function createHud({ container, state, inventory, callbacks }) {
         </button>
         <button class="hud-round-btn" data-role="fullscreen" type="button" title="Fullscreen">
           ${ICON_FULL_ENTER}
+        </button>
+        <button class="hud-round-btn holy-btn" data-role="holy" type="button" title="Holy Bag (H)">
+          ${ICON_HOLY}
         </button>
       </div>
     </div>
@@ -89,6 +104,14 @@ export function createHud({ container, state, inventory, callbacks }) {
       <button class="hud-act run" data-role="run" type="button" title="Run / Sprint">
         ${ICON_RUN}
       </button>
+      <button class="hud-act skill1" data-role="skill1" type="button" title="Starlight Slash (1 · 12 MP)">
+        ${ICON_SKILL1}
+        <em class="cd-txt" data-role="cd1"></em>
+      </button>
+      <button class="hud-act skill2" data-role="skill2" type="button" title="Celestial Nova (2 · 18 MP)">
+        ${ICON_SKILL2}
+        <em class="cd-txt" data-role="cd2"></em>
+      </button>
       <button class="hud-act jump" data-role="jump" type="button" title="Jump (Space)">
         ${ICON_JUMP}
       </button>
@@ -96,6 +119,8 @@ export function createHud({ container, state, inventory, callbacks }) {
         ${ICON_SWORD_BTN}
       </button>
     </div>
+
+    <div class="hurt-vignette hidden" data-role="hurt"></div>
 
     <button class="hud-interact hidden" data-role="interact" type="button">
       <span class="hud-interact-ico">${ICON_TALK}</span>
@@ -228,10 +253,21 @@ export function createHud({ container, state, inventory, callbacks }) {
   const lvEl = root.querySelector('[data-role="lv"]');
   const hpFill = root.querySelector('[data-role="hp"]');
   const mpFill = root.querySelector('[data-role="mp"]');
+  const xpFill = root.querySelector('[data-role="xp"]');
+  const bossBar = root.querySelector('[data-role="boss-bar"]');
+  const bossName = root.querySelector('[data-role="boss-name"]');
+  const bossHpTxt = root.querySelector('[data-role="boss-hp-txt"]');
+  const bossFill = root.querySelector('[data-role="boss-fill"]');
   const objTitle = root.querySelector('[data-role="obj-title"]');
   const objProg = root.querySelector('[data-role="obj-prog"]');
   const bagBtn = root.querySelector('[data-role="bag"]');
+  const holyBtn = root.querySelector('[data-role="holy"]');
   const runBtn = root.querySelector('[data-role="run"]');
+  const skill1Btn = root.querySelector('[data-role="skill1"]');
+  const skill2Btn = root.querySelector('[data-role="skill2"]');
+  const cd1El = root.querySelector('[data-role="cd1"]');
+  const cd2El = root.querySelector('[data-role="cd2"]');
+  const hurtEl = root.querySelector('[data-role="hurt"]');
   const fsBtn = root.querySelector('[data-role="fullscreen"]');
   const fsLabel = pauseModal.querySelector('[data-role="fs-label"]');
   const mapCv = root.querySelector('[data-role="map"]');
@@ -322,6 +358,7 @@ export function createHud({ container, state, inventory, callbacks }) {
     lvEl.textContent = `Lv. ${s.level}`;
     hpFill.style.width = `${Math.round((s.hp / s.maxHp) * 100)}%`;
     mpFill.style.width = `${Math.round((s.mp / s.maxMp) * 100)}%`;
+    xpFill.style.width = `${Math.min(100, Math.round(((s.xp || 0) / (s.xpNext || 100)) * 100))}%`;
     objTitle.textContent = s.objective.text;
     objProg.textContent = `${s.objective.done} / ${s.objective.total}`;
     heavenLabel.textContent = s.heavenState === 'destroyed'
@@ -413,7 +450,7 @@ export function createHud({ container, state, inventory, callbacks }) {
   }
 
   // Real-time circular parchment compass minimap matching mockup!
-  function drawMinimap(playerPos, playerYaw, heavenState, guardPos, pickupDots = []) {
+  function drawMinimap(playerPos, playerYaw, heavenState, guardPos, pickupDots = [], extra = {}) {
     const W = mapCv.width;
     const cx = W / 2;
     const cy = W / 2;
@@ -460,6 +497,40 @@ export function createHud({ container, state, inventory, callbacks }) {
         mapCtx.lineWidth = 1.2;
         mapCtx.beginPath();
         mapCtx.arc(cx + dot.x * scale, cy + dot.z * scale * 0.8, dot.kind === 'relic' ? 4.4 : 3.4, 0, Math.PI * 2);
+        mapCtx.fill();
+        mapCtx.stroke();
+      }
+    }
+
+    // Grand Hall Portal dot (outside plaza) OR Lumina dot (inside Grand Hall)
+    if (extra.zone === 'hall') {
+      mapCtx.strokeStyle = 'rgba(130, 108, 72, 0.7)';
+      mapCtx.lineWidth = 2;
+      mapCtx.strokeRect(cx - 14 * scale, cy - 19 * scale * 0.8, 28 * scale, 38 * scale * 0.8);
+      if (extra.luminaPos) {
+        mapCtx.fillStyle = '#7ce8ff';
+        mapCtx.beginPath();
+        mapCtx.arc(cx + extra.luminaPos.x * scale, cy + extra.luminaPos.z * scale * 0.8, 5.5, 0, Math.PI * 2);
+        mapCtx.fill();
+      }
+    } else if (extra.hallDoorPos && !ruined) {
+      mapCtx.fillStyle = '#ffffff';
+      mapCtx.strokeStyle = '#d49a1e';
+      mapCtx.lineWidth = 2.2;
+      mapCtx.beginPath();
+      mapCtx.arc(cx + extra.hallDoorPos.x * scale, cy + extra.hallDoorPos.z * scale * 0.8, 5.6, 0, Math.PI * 2);
+      mapCtx.fill();
+      mapCtx.stroke();
+    }
+
+    // Enemy dots (violet/crimson)
+    if (Array.isArray(extra.enemyDots)) {
+      for (const ed of extra.enemyDots) {
+        mapCtx.fillStyle = ed.isBoss ? '#ff2c2c' : '#c044ff';
+        mapCtx.strokeStyle = '#240822';
+        mapCtx.lineWidth = 1.4;
+        mapCtx.beginPath();
+        mapCtx.arc(cx + ed.x * scale, cy + ed.z * scale * 0.8, ed.isBoss ? 5.8 : 4.0, 0, Math.PI * 2);
         mapCtx.fill();
         mapCtx.stroke();
       }
@@ -593,6 +664,7 @@ export function createHud({ container, state, inventory, callbacks }) {
   };
 
   bagBtn.addEventListener('click', () => (bagModal.classList.contains('hidden') ? openBag() : closeBag()));
+  holyBtn.addEventListener('click', () => callbacks.onOpenHolyBag?.());
   root.querySelector('[data-role="pause"]').addEventListener('click', () => openPause('main'));
   fsBtn.addEventListener('click', toggleFullscreen);
   bagModal.querySelector('[data-role="bag-close"]').addEventListener('click', closeBag);
@@ -604,6 +676,14 @@ export function createHud({ container, state, inventory, callbacks }) {
     runToggled = !runToggled;
     runBtn.classList.toggle('active', runToggled);
     callbacks.onRunToggle?.(runToggled);
+  });
+  skill1Btn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    callbacks.onSkill?.(1);
+  });
+  skill2Btn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    callbacks.onSkill?.(2);
   });
   jumpBtn.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
@@ -667,6 +747,12 @@ export function createHud({ container, state, inventory, callbacks }) {
       callbacks.onAttack?.();
     } else if (e.code === 'KeyE') {
       callbacks.onInteract?.();
+    } else if (e.code === 'Digit1') {
+      callbacks.onSkill?.(1);
+    } else if (e.code === 'Digit2') {
+      callbacks.onSkill?.(2);
+    } else if (e.code === 'KeyH') {
+      callbacks.onOpenHolyBag?.();
     } else if (e.code === 'Escape') {
       if (!bagModal.classList.contains('hidden')) closeBag();
       else if (!pauseModal.classList.contains('hidden')) closePause();
@@ -698,12 +784,62 @@ export function createHud({ container, state, inventory, callbacks }) {
     interactBtn.classList.remove('hidden');
   }
 
+  // Death / Respawn modal
+  const deathModal = document.createElement('div');
+  deathModal.className = 'modal-backdrop hidden';
+  deathModal.innerHTML = `
+    <div class="modal-panel" style="width:min(330px,90vw);text-align:center">
+      <h2 style="color:#ff7272;font-family:Georgia,serif">FALLEN IN BATTLE</h2>
+      <p style="font-size:13px;color:#d6e2f5;margin:6px 0 12px">The celestial light calls you back to the Fountain of Heaven.</p>
+      <button class="pause-btn primary" data-act="respawn" type="button" style="justify-content:center">Respawn at Fountain</button>
+    </div>
+  `;
+  container.appendChild(deathModal);
+  deathModal.querySelector('[data-act="respawn"]').addEventListener('click', () => {
+    deathModal.classList.add('hidden');
+    callbacks.onRespawn?.();
+    notifyModalState();
+  });
+
+  let hurtTimer = 0;
+  function triggerHurtFlash() {
+    hurtEl.classList.remove('hidden');
+    clearTimeout(hurtTimer);
+    hurtTimer = setTimeout(() => hurtEl.classList.add('hidden'), 260);
+  }
+  function setBoss(boss) {
+    if (!boss) {
+      bossBar.classList.add('hidden');
+      return;
+    }
+    bossBar.classList.remove('hidden');
+    bossName.textContent = boss.name;
+    bossHpTxt.textContent = `${Math.ceil(boss.hp)} / ${boss.maxHp}`;
+    bossFill.style.width = `${Math.max(0, Math.round((boss.hp / boss.maxHp) * 100))}%`;
+  }
+  function setSkillCooldowns(c1, c2) {
+    skill1Btn.classList.toggle('cooling', c1 > 0);
+    skill2Btn.classList.toggle('cooling', c2 > 0);
+    cd1El.textContent = c1 > 0 ? c1.toFixed(1) : '';
+    cd2El.textContent = c2 > 0 ? c2.toFixed(1) : '';
+  }
+  function showDeath() {
+    closeBag();
+    closePause();
+    deathModal.classList.remove('hidden');
+    notifyModalState();
+  }
+
   return {
     setVisible(v) {
       root.classList.toggle('hidden', !v);
       if (!v) setInteractPrompt(null);
     },
     setInteractPrompt,
+    setBoss,
+    setSkillCooldowns,
+    triggerHurtFlash,
+    showDeath,
     openBag,
     closeBag,
     openPause,

@@ -542,4 +542,111 @@ canvas.webgl { position: fixed; inset: 0; width: 100%; height: 100%; display: bl
   .inv-use-btn { padding: 4px 10px; font-size: 10.5px; }
   .pause-panel { padding: 12px; gap: 8px; }
   .pause-btn { padding: 8px 12px; font-size: 12px; }
+  .dlg-overlay { padding: 0 10px 10px; }
+  .dlg-box { padding: 10px 12px; gap: 10px; }
+  .dlg-avatar { width: 56px; height: 56px; }
+  .dlg-body p { font-size: 12px; }
+  .hud-boss { top: max(8px, env(safe-area-inset-top)); width: min(240px, 42vw); }
+  .hud-boss-head { font-size: 10.5px; }
+}
+
+/* ---------- PHASE 3 & 4: XP, BOSS BAR, SKILLS, HOLY BAG, DIALOGUE & DAMAGE NUMBERS ---------- */
+.hud-bar.xp { width: 124px; height: 4.5px; margin: 2px 0 0 18px; border-radius: 999px; background: rgba(14, 24, 48, 0.72); border: 1px solid rgba(255, 224, 128, 0.45); overflow: hidden; }
+.hud-bar.xp i { display: block; height: 100%; background: linear-gradient(90deg, #e2a428, #ffe88a); transition: width 0.25s ease; }
+
+.hud-boss {
+  position: fixed; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  width: min(360px, 46vw); padding: 6px 12px; border-radius: 12px; z-index: 20;
+  background: rgba(24, 10, 22, 0.88); border: 1.5px solid #ff6a52;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55); pointer-events: none;
+}
+.hud-boss.hidden { display: none !important; }
+.hud-boss-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; color: #ffdfd2; margin-bottom: 4px; }
+.hud-boss-track { height: 9px; border-radius: 999px; background: rgba(60, 18, 24, 0.9); overflow: hidden; border: 1px solid rgba(255, 160, 120, 0.5); }
+.hud-boss-track i { display: block; height: 100%; background: linear-gradient(90deg, #c91826, #ff5f3a); transition: width 0.16s ease; }
+
+.hud-round-btn.holy-btn { border-color: rgba(255, 228, 122, 0.78); }
+.hud-act.skill1 { bottom: 68px; right: 152px; width: 48px; height: 48px; padding: 9px; border-color: rgba(156, 242, 255, 0.82); }
+.hud-act.skill2 { bottom: 112px; right: 104px; width: 48px; height: 48px; padding: 9px; border-color: rgba(255, 228, 132, 0.85); }
+.hud-act.skill1 svg, .hud-act.skill2 svg { width: 100%; height: 100%; }
+.hud-act.cooling { opacity: 0.52; filter: grayscale(0.4); }
+.cd-txt {
+  position: absolute; inset: 0; display: grid; place-items: center; font-style: normal;
+  font-size: 12px; font-weight: 900; color: #fff; text-shadow: 0 1px 4px #000; pointer-events: none;
+}
+
+.hurt-vignette {
+  position: fixed; inset: 0; pointer-events: none; z-index: 32;
+  background: radial-gradient(circle, transparent 52%, rgba(220, 20, 32, 0.52) 100%);
+}
+.hurt-vignette.hidden { display: none !important; }
+
+/* Floating projected damage numbers */
+.dmg-layer { position: fixed; inset: 0; pointer-events: none; z-index: 26; overflow: hidden; }
+.dmg-num {
+  position: fixed; transform: translate(-50%, -50%); font-weight: 900; font-size: 16px;
+  text-shadow: 0 2px 5px rgba(0, 0, 0, 0.9); animation: dmgFloat 0.82s ease-out forwards;
+}
+.dmg-num.big { font-size: 21px; }
+@keyframes dmgFloat { 0% { opacity: 1; transform: translate(-50%, -50%) scale(1.18); } 100% { opacity: 0; transform: translate(-50%, -135%) scale(0.9); } }
+
+/* Portrait RPG Dialogue Box */
+.dlg-overlay {
+  position: fixed; inset: 0; z-index: 44; display: flex; align-items: flex-end; justify-content: center;
+  padding: 0 16px max(18px, env(safe-area-inset-bottom)); background: rgba(6, 12, 28, 0.28);
+}
+.dlg-overlay.hidden { display: none !important; }
+.dlg-box {
+  width: min(680px, 96vw); display: flex; gap: 14px; align-items: flex-start;
+  padding: 14px 16px; border-radius: 16px;
+  background: linear-gradient(180deg, rgba(20, 38, 76, 0.96), rgba(10, 20, 44, 0.98));
+  border: 2px solid var(--gold); box-shadow: 0 14px 38px rgba(0, 0, 0, 0.65);
+}
+.dlg-avatar {
+  width: 72px; height: 72px; border-radius: 14px; overflow: hidden; flex-shrink: 0;
+  border: 2px solid var(--gold-hi); background: #142a56;
+}
+.dlg-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.dlg-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.dlg-head { display: flex; align-items: baseline; gap: 8px; }
+.dlg-head b { font-family: Georgia, serif; font-size: 16px; color: var(--gold-hi); }
+.dlg-head small { font-size: 11px; color: #9ec0f0; font-weight: 600; }
+.dlg-body p { font-size: 13.5px; color: #f5f0e2; line-height: 1.44; }
+.dlg-choices { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 2px; }
+.dlg-choices.hidden { display: none !important; }
+.dlg-choice-btn {
+  padding: 7px 14px; border-radius: 9px; border: 1.5px solid var(--gold-hi); cursor: pointer;
+  background: linear-gradient(180deg, var(--blue-hi), var(--blue-deep)); color: #fff8de;
+  font-weight: 700; font-size: 12.5px;
+}
+.dlg-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; }
+.dlg-foot span { font-size: 11px; color: #9fb8de; }
+.dlg-next {
+  padding: 6px 14px; border-radius: 8px; border: 1.5px solid var(--gold-hi); cursor: pointer;
+  background: linear-gradient(180deg, #f3ce62, #c98f22); color: #1b1506; font-weight: 800; font-size: 12px;
+}
+.dlg-next.hidden { display: none !important; }
+
+/* Separate HOLY BAG (7 Celestial Crystals) */
+.holy-panel { width: min(460px, 94vw); max-height: 92dvh; overflow-y: auto; }
+.holy-count {
+  padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 800;
+  color: var(--gold-hi); background: rgba(16, 30, 62, 0.9); border: 1px solid var(--gold);
+}
+.holy-sub { font-size: 12px; color: #bed2f2; text-align: center; }
+.holy-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.holy-slot {
+  width: calc(25% - 6px); min-width: 78px;
+  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px;
+  border-radius: 10px; background: rgba(16, 28, 56, 0.78); border: 1.5px solid rgba(110, 140, 194, 0.38);
+  text-align: center;
+}
+.holy-slot.claimed { border-color: var(--gold-hi); background: rgba(28, 52, 98, 0.92); }
+.holy-ico { width: 38px; height: 38px; }
+.holy-ico svg { width: 100%; height: 100%; }
+.holy-slot b { font-size: 11px; color: #fff6dc; }
+.holy-slot small { font-size: 9.5px; color: #9eb8de; }
+.holy-trial {
+  text-align: center; padding: 7px 10px; border-radius: 9px; font-size: 11.5px; font-weight: 700;
+  color: #ffe89e; background: rgba(22, 42, 84, 0.85); border: 1px solid rgba(230, 191, 90, 0.45);
 }

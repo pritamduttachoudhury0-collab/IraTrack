@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { loadTex, makePbrSet } from '../core/textures.js';
 import { createGLBHero } from './glbHero.js';
+import { createFairySwarm } from './fairies.js';
 
 const loader = new GLTFLoader();
 
@@ -417,6 +418,41 @@ export function buildHeaven(scene, fx) {
     beautifulOnly.push(v.root);
   }
 
+  // --- Glowing Golden Entrance Portal to Accessible Citadel Grand Hall (z = -22.8) ---
+  const hallGate = new THREE.Group();
+  hallGate.position.set(0, 0, -22.8);
+  const gateGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xaef0ff,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const gateArch = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.18, 10, 28, Math.PI), goldMat);
+  gateArch.position.y = 2.6;
+  const gatePane = new THREE.Mesh(new THREE.CircleGeometry(2.5, 24, 0, Math.PI), gateGlowMat);
+  gatePane.position.y = 2.6;
+  const gateFloorRing = new THREE.Mesh(
+    new THREE.RingGeometry(2.2, 2.75, 28),
+    new THREE.MeshBasicMaterial({ color: 0xffe484, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+  );
+  gateFloorRing.rotation.x = -Math.PI / 2;
+  gateFloorRing.position.y = 0.05;
+  hallGate.add(gateArch, gatePane, gateFloorRing);
+  root.add(hallGate);
+
+  // --- Animated Glowing Plaza Fairies fluttering around fountain & trees ---
+  const plazaFairies = createFairySwarm(root, [
+    { x: 0, y: 3.8, z: -6.5, rx: 4.8, rz: 4.2, ry: 0.55, color: 0x8ef2ff, scale: 1.05, speed: 0.72 },
+    { x: -1.5, y: 4.6, z: -6.8, rx: 3.6, rz: 3.2, ry: 0.45, color: 0xffe684, scale: 0.95, speed: 0.95 },
+    { x: -9.5, y: 3.2, z: 3.0, rx: 2.2, rz: 1.8, ry: 0.35, color: 0x9cf0d4, scale: 0.9, speed: 0.85 },
+    { x: 9.8, y: 3.4, z: 3.5, rx: 2.0, rz: 2.2, ry: 0.38, color: 0xffd2f0, scale: 0.9, speed: 0.88 },
+    { x: 0, y: 3.5, z: -20.5, rx: 3.0, rz: 1.2, ry: 0.4, color: 0xffe89e, scale: 1.0, speed: 1.1 },
+    { x: 0, y: 4.2, z: -21.2, rx: 2.2, rz: 1.0, ry: 0.35, color: 0xaef2ff, scale: 0.88, speed: 1.25 }
+  ], fx.glowHalo);
+  beautifulOnly.push(plazaFairies.root);
+
   // --- STATE SWITCH: Beautiful <-> Destroyed ---
   let currentState = 'beautiful';
   function setHeavenState(state) {
@@ -481,6 +517,8 @@ export function buildHeaven(scene, fx) {
       ruinOrb.scale.setScalar(34 + Math.sin(tAccum * 3.0) * 3.5);
     }
     for (const n of npcs) n.update(dt);
+    plazaFairies.update(dt);
+    gateFloorRing.rotation.z += dt * 0.65;
   }
 
   return {
@@ -489,12 +527,16 @@ export function buildHeaven(scene, fx) {
     isReady: () => ready && npcs.every((n) => n.isReady()),
     setHeavenState,
     getHeavenState: () => currentState,
+    setVisible: (v) => { root.visible = v; },
     setQuestMarkVisible: (v) => { questMark.visible = v && currentState === 'beautiful'; },
     setNpcsVisible: (v) => {
       for (const n of npcs) n.root.visible = v;
       questMark.visible = v && currentState === 'beautiful';
+      plazaFairies.setVisible(v && currentState === 'beautiful');
+      hallGate.visible = v;
     },
     guardPos: { x: 0, z: 2.2 },
+    hallDoorPos: { x: 0, z: -22.2 },
     colliders,
     update
   };

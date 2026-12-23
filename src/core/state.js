@@ -13,6 +13,9 @@ export function createDefaultState() {
     characterConfirmed: false,
     heavenState: 'beautiful', // 'beautiful' | 'destroyed'
     level: 1,
+    xp: 0,
+    xpNext: 100,
+    atk: 18,
     hp: 100,
     maxHp: 100,
     mp: 50,
@@ -115,6 +118,40 @@ export function createMasterState() {
       state.hp = Math.min(state.maxHp, Math.max(0, state.hp + dhp));
       state.mp = Math.min(state.maxMp, Math.max(0, state.mp + dmp));
       save();
+    },
+    spendMp(cost) {
+      if (state.mp < cost) return false;
+      state.mp = Math.max(0, state.mp - cost);
+      save();
+      return true;
+    },
+    addXp(amount) {
+      state.xp = (state.xp || 0) + amount;
+      let leveledUp = false;
+      while (state.xp >= (state.xpNext || 100)) {
+        state.xp -= state.xpNext || 100;
+        state.level += 1;
+        state.xpNext = Math.round((state.xpNext || 100) * 1.45);
+        state.maxHp += 20;
+        state.maxMp += 10;
+        state.atk = (state.atk || 18) + 5;
+        state.hp = state.maxHp;
+        state.mp = state.maxMp;
+        leveledUp = true;
+      }
+      save();
+      return { leveledUp, level: state.level };
+    },
+    setFlag(key, value = true) {
+      state.flags = state.flags || {};
+      state.flags[key] = value;
+      save();
+    },
+    setHolyCrystal(crystalKey, value = true) {
+      if (crystalKey in state.holyBag.crystals) {
+        state.holyBag.crystals[crystalKey] = Boolean(value);
+        save();
+      }
     },
     setBag(serialized) {
       state.bag = serialized;

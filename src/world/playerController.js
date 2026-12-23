@@ -19,6 +19,9 @@ export function createPlayerController({ dom, camera, getColliders }) {
   let camDist = 5.9;
   let camSensitivity = 1.0;
   let invertY = false;
+  let zoneClamp = null;
+  let cameraClamp = null;
+  let floorHeightFn = null;
 
   const keys = new Set();
   const joy = { x: 0, y: 0 };
@@ -163,12 +166,16 @@ export function createPlayerController({ dom, camera, getColliders }) {
       yaw += dyaw * Math.min(1, dt * 11);
     }
 
-    // Clamp inside safe plaza circle
-    const maxR = 26.5;
-    const pr = Math.hypot(pos.x, pos.z);
-    if (pr > maxR) {
-      pos.x = (pos.x / pr) * maxR;
-      pos.z = (pos.z / pr) * maxR;
+    // Zone bounds clamp (rectangular Grand Hall vs circular Heaven Plaza)
+    if (zoneClamp) {
+      zoneClamp(pos);
+    } else {
+      const maxR = 26.5;
+      const pr = Math.hypot(pos.x, pos.z);
+      if (pr > maxR) {
+        pos.x = (pos.x / pr) * maxR;
+        pos.z = (pos.z / pr) * maxR;
+      }
     }
 
     // Cylindrical prop collisions (fountain, arches, citadel, trees)
@@ -184,15 +191,18 @@ export function createPlayerController({ dom, camera, getColliders }) {
       }
     }
 
-    // Vertical gravity & jump
-    if (airborne || pos.y > 0) {
+    // Vertical gravity & jump (respects stepped dais floor height!)
+    const groundY = floorHeightFn ? floorHeightFn(pos.x, pos.z) : 0;
+    if (airborne || pos.y > groundY) {
       vy -= 21 * dt;
       pos.y += vy * dt;
-      if (pos.y <= 0) {
-        pos.y = 0;
+      if (pos.y <= groundY) {
+        pos.y = groundY;
         vy = 0;
         airborne = false;
       }
+    } else {
+      pos.y = groundY;
     }
 
     if (hero) {
@@ -214,6 +224,7 @@ export function createPlayerController({ dom, camera, getColliders }) {
       lookTarget.z + camDir.z * safeDist
     );
     camera.position.lerp(desiredCam, Math.min(1, dt * 10));
+    if (cameraClamp) cameraClamp(camera.position);
     camera.lookAt(lookTarget);
 
     return { speed, running: isRun, pos, yaw, airborne, camDist: safeDist };
@@ -233,6 +244,15 @@ export function createPlayerController({ dom, camera, getColliders }) {
     },
     setInvertY(v) {
       invertY = Boolean(v);
+    },
+    setZoneClamp(fn) {
+      zoneClamp = fn || null;
+    },
+    setCameraClamp(fn) {
+      cameraClamp = fn || null;
+    },
+    setFloorHeight(fn) {
+      floorHeightFn = fn || null;
     },
     setJoystick(x, y) {
       if (inputBlocked) return;

@@ -14,9 +14,13 @@ import { createFxTextures, buildEnvMaps } from './world/envAndFx.js';
 import { createGLBHero } from './world/glbHero.js';
 import { createSkyAndParticles } from './world/skyAndFx.js';
 import { buildHeaven } from './world/heavenBuilder.js';
+import { buildGrandHall } from './world/grandHallBuilder.js';
 import { createPickups } from './world/pickups.js';
+import { createCombatSystem } from './world/combatSystem.js';
 import { createPlayerController } from './world/playerController.js';
 import { createCharacterSelect } from './ui/characterSelect.js';
+import { createDialogueBox } from './ui/dialogue.js';
+import { createHolyBag } from './ui/holyBag.js';
 import { createHud } from './ui/hud.js';
 
 const app = document.getElementById('app');
@@ -84,12 +88,19 @@ const rim = new THREE.DirectionalLight(0xaad8ff, 0.72);
 rim.position.set(-20, 18, -32);
 scene.add(rim);
 
-// --- World, Sky, Collectibles & Audio ---
+// --- World, Grand Hall, Sky, Collectibles & Audio ---
 const audio = createAudio(masterState.get().settings);
 const skyFx = createSkyAndParticles(scene);
 const heaven = buildHeaven(scene, fx);
+const grandHall = buildGrandHall(scene, fx);
 const pickups = createPickups(scene, masterState.get().collected);
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true, passive: true });
+let zone = 'plaza'; // 'plaza' | 'hall'
+let playerDead = false;
+let hurtInvuln = 0;
+let skillCd1 = 0;
+let skillCd2 = 0;
+let wispsDefeated = 0;
 
 // --- Character Selection Pedestals & Fixed Dual Heroes (z = +18 archway, Panel 1!) ---
 const selectStage = new THREE.Group();
@@ -152,17 +163,100 @@ const inventory = createInventory({
 });
 inventory.load(masterState.get().bag);
 
-// --- Controller ---
+// --- Controller (dynamically switches colliders between Plaza & Grand Hall!) ---
 const controller = createPlayerController({
   dom: renderer.domElement,
   camera,
-  getColliders: () => heaven.colliders
+  getColliders: () => (zone === 'hall' ? grandHall.colliders : heaven.colliders)
+});
+
+// --- Phase 3 Dialogue Box & Phase 4 Separate Holy Bag ---
+const dialogue = createDialogueBox({
+  container: app,
+  onModalChange: (isOpen) => {
+    controller.setInputBlocked(isOpen || playerDead);
+    if (isOpen) audio.playTap();
+  }
+});
+const holyBag = createHolyBag({
+  container: app,
+  state: masterState,
+  onModalChange: (isOpen) => {
+    controller.setInputBlocked(isOpen || playerDead);
+    if (isOpen) audio.playTap();
+  }
+});
+
+// --- Phase 4 Combat System (Corrupted Wisps + Rift Warden Sanctuary Trial Mini-Boss) ---
+const combat = createCombatSystem({
+  scene,
+  camera,
+  container: app,
+  callbacks: {
+    onPlayerHit(dmg, fromPos) {
+      if (playerDead || hurtInvuln > 0 || dialogue.isOpen() || holyBag.isOpen()) return;
+      hurtInvuln = 0.65;
+      audio.playHurt();
+      hud.triggerHurtFlash();
+      masterState.restoreVitals(-dmg, 0);
+      // Small knockback away from attacker
+      const p = controller.getPos();
+      const dx = p.x - fromPos.x;
+      const dz = p.z - fromPos.z;
+      const d = Math.hypot(dx, dz) || 1;
+      p.x += (dx / d) * 0.85;
+      p.z += (dz / d) * 0.85;
+      if (masterState.get().hp <= 0) {
+        playerDead = true;
+        hud.showDeath();
+      }
+    },
+    onEnemyDefeated(enemy) {
+      const xpGain = enemy.isBoss ? 120 : 40;
+      const goldGain = enemy.isBoss ? 80 : 20;
+      inventory.addItem('gold_coin', goldGain);
+      const { leveledUp, level } = masterState.addXp(xpGain);
+      if (leveledUp) {
+        audio.playLevelUp();
+        hud.showToast(`✦ LEVEL UP! Now Lv. ${level} (+HP, +MP, +ATK)`, 3400);
+      } else {
+        hud.showToast(`Defeated ${enemy.name}! (+${xpGain} XP, +${goldGain} Gold)`, 2400);
+      }
+
+      if (enemy.isBoss) {
+        inventory.addItem('sky_crystal', 2);
+        inventory.addItem('health_potion', 1);
+        masterState.setFlag('trialCleared', true);
+        masterState.setObjective('Return to Lumina in the Hall', 1, 1, 'trial_done');
+        hud.setBoss(null);
+        dialogue.open([
+          {
+            avatarKey: 'lumina',
+            name: 'Arch-Fairy Lumina',
+            title: 'Voice of the Sanctum',
+            text: 'Magnificent! You vanquished the Rift Warden. Your Holy Bag is now awakened — return to the Grand Hall when you are ready for what comes next!'
+          }
+        ]);
+      } else {
+        wispsDefeated += 1;
+        const clamped = Math.min(3, wispsDefeated);
+        if (clamped < 3) {
+          masterState.setObjective('Defeat Corrupted Wisps', clamped, 3, 'trial_wisps');
+        } else {
+          masterState.setObjective('Defeat the Rift Warden', 0, 1, 'trial_boss');
+          combat.spawnBoss();
+          hud.showToast('⚠ Sanctuary Trial Boss appeared: Rift Warden!', 3200);
+        }
+      }
+    }
+  }
 });
 
 // --- Apply Beautiful <-> Destroyed Heaven Lighting, IBL & Fog ---
 function applyHeavenState(hs) {
   const ruined = hs === 'destroyed';
   heaven.setHeavenState(hs);
+  grandHall.setHeavenState(hs);
   skyFx.setDestroyed(ruined);
   masterState.setHeavenState(hs);
   scene.environment = ruined ? envMaps.destroyed : envMaps.beautiful;
@@ -226,38 +320,194 @@ function collectWorldItem(pickup) {
   return true;
 }
 
-function getNearbyInteractable() {
-  if (mode !== 'play' || masterState.get().heavenState !== 'beautiful') return null;
-  const p = controller.getPos();
-  // Prioritize nearby collectible item prompt
-  const nearbyPickup = pickups.getNearby(p, 3.2);
-  if (nearbyPickup) {
-    return { id: 'pickup', pickup: nearbyPickup, label: 'Collect', sub: nearbyPickup.label };
+function enterZone(nextZone) {
+  zone = nextZone === 'hall' ? 'hall' : 'plaza';
+  const inHall = zone === 'hall';
+  heaven.setVisible(!inHall);
+  pickups.setVisible(!inHall && masterState.get().heavenState === 'beautiful');
+  combat.setVisible(!inHall);
+  grandHall.setVisible(inHall);
+  controller.setZoneClamp(inHall ? grandHall.clampPosition : null);
+  controller.setCameraClamp(inHall ? grandHall.clampCamera : null);
+  controller.setFloorHeight(inHall ? grandHall.getFloorY : null);
+  audio.playPortal();
+
+  if (inHall) {
+    scene.fog.near = 68;
+    scene.fog.far = 190;
+    controller.teleport(0, 12.6, 0, 0);
+    camera.position.set(0, 2.35, 17.6);
+    const obj = masterState.get().objective;
+    if (obj.id === 'enter_hall' && obj.done < obj.total) {
+      masterState.setObjective('Speak with Arch-Fairy Lumina', 0, 1, 'talk_lumina');
+    }
+    hud.showToast('Entered Citadel Grand Hall', 2200);
+  } else {
+    applyHeavenState(masterState.get().heavenState);
+    controller.teleport(0, -19.5, Math.PI, Math.PI);
+    hud.showToast('Heaven Central Plaza', 2000);
   }
-  const d = Math.hypot(p.x - heaven.guardPos.x, p.z - heaven.guardPos.z);
-  if (d < 4.8) {
+}
+
+function startSanctumTrial() {
+  wispsDefeated = 0;
+  masterState.setFlag('trialActive', true);
+  masterState.setObjective('Defeat Corrupted Wisps', 0, 3, 'trial_wisps');
+  combat.spawnWave();
+  if (zone === 'hall') enterZone('plaza');
+  hud.showToast('⚔ Sanctum Trial started! Defeat 3 Corrupted Wisps!', 3200);
+}
+
+function triggerSkill(num) {
+  if (mode !== 'play' || playerDead || dialogue.isOpen() || holyBag.isOpen()) return;
+  if (num === 1) {
+    if (skillCd1 > 0) return;
+    if (!masterState.spendMp(12)) { hud.showToast('Not enough Energy (12 MP)', 1600); return; }
+    skillCd1 = 3.5;
+    activeHero?.triggerAttack();
+    audio.playSkill();
+    const atk = masterState.get().atk || 18;
+    const hits = combat.playerAoeSkill(controller.getPos(), 5.0, Math.round(atk * 2.0), '#7ceeff');
+    combat.spawnFloatText(controller.getPos(), 'Starlight Slash!', '#8cf0ff', false);
+    if (hits === 0) hud.showToast('Starlight Slash!', 1200);
+  } else if (num === 2) {
+    if (skillCd2 > 0) return;
+    if (!masterState.spendMp(18)) { hud.showToast('Not enough Energy (18 MP)', 1600); return; }
+    skillCd2 = 7.0;
+    audio.playSkill();
+    masterState.restoreVitals(28, 0);
+    const atk = masterState.get().atk || 18;
+    combat.playerAoeSkill(controller.getPos(), 5.6, Math.round(atk * 1.4), '#ffe684');
+    combat.spawnFloatText(controller.getPos(), '+28 HP Nova!', '#86ff9c', true);
+  }
+}
+
+function getNearbyInteractable() {
+  if (mode !== 'play' || playerDead) return null;
+  const p = controller.getPos();
+
+  if (zone === 'hall') {
+    for (const item of grandHall.interactables) {
+      if (Math.hypot(p.x - item.x, p.z - item.z) < item.r) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  // Plaza interactions: collectibles -> Grand Hall Portal -> Royal Guard
+  if (masterState.get().heavenState === 'beautiful') {
+    const nearbyPickup = pickups.getNearby(p, 3.2);
+    if (nearbyPickup) {
+      return { id: 'pickup', pickup: nearbyPickup, label: 'Collect', sub: nearbyPickup.label };
+    }
+  }
+  if (Math.hypot(p.x - heaven.hallDoorPos.x, p.z - heaven.hallDoorPos.z) < 4.5) {
+    return { id: 'enter_hall', label: 'Enter', sub: 'Grand Hall' };
+  }
+  if (masterState.get().heavenState === 'beautiful' && Math.hypot(p.x - heaven.guardPos.x, p.z - heaven.guardPos.z) < 4.8) {
     return { id: 'guard', label: 'Talk', sub: 'Royal Guard' };
   }
   return null;
 }
 
 function handleInteract() {
+  if (dialogue.isOpen()) return;
   const target = getNearbyInteractable();
   if (!target) return;
+
   if (target.id === 'pickup') {
     collectWorldItem(target.pickup);
     return;
   }
+  if (target.id === 'enter_hall') {
+    enterZone('hall');
+    return;
+  }
+  if (target.id === 'exit_hall') {
+    enterZone('plaza');
+    return;
+  }
+
+  audio.playTalk();
   if (target.id === 'guard') {
-    audio.playTalk();
     const obj = masterState.get().objective;
-    if (obj.done < obj.total) {
-      masterState.setObjective('Guard Spoken To', 1, 1, 'talk_guard');
-      heaven.setQuestMarkVisible(false);
-      inventory.addItem('guard_letter', 1);
-      hud.showToast('Royal Guard: "Welcome, Celestial Guard. The sky spire grows restless…" (+Guard Orders)', 3800);
+    dialogue.open([
+      {
+        avatarKey: 'guard',
+        name: 'Royal Guard',
+        title: 'Plaza Sentinel',
+        text: 'Welcome, Celestial Guard. The great astrolabe grows restless, and strange murmurs echo from the Grand Hall.'
+      },
+      {
+        avatarKey: 'guard',
+        name: 'Royal Guard',
+        title: 'Plaza Sentinel',
+        text: 'Take these Guard Orders. Follow the golden path north past the fountain and enter the Citadel Grand Hall to meet Arch-Fairy Lumina!'
+      }
+    ], () => {
+      if (obj.id === 'talk_guard') {
+        heaven.setQuestMarkVisible(false);
+        inventory.addItem('guard_letter', 1);
+        masterState.setObjective('Enter the Grand Hall', 0, 1, 'enter_hall');
+        hud.showToast('+Guard Orders added to Quest Items!', 2800);
+      }
+    });
+  } else if (target.id === 'captain') {
+    dialogue.open([
+      {
+        avatarKey: 'guard',
+        name: 'Guard Captain Vael',
+        title: 'Citadel Garrison',
+        text: 'The Grand Hall doors remain open for the sworn guards. Speak with Arch-Fairy Lumina upon the royal dais — she watches over the Seal of Heaven.'
+      }
+    ]);
+  } else if (target.id === 'scholar') {
+    dialogue.open([
+      {
+        avatarKey: 'scholar',
+        name: 'Scholar Elira',
+        title: 'Keeper of Relics',
+        text: 'Seven Celestial Crystals bind Heaven’s sky together: Life, Flame, Frost, Depths, Earth, Storms, and Eternity.'
+      },
+      {
+        avatarKey: 'scholar',
+        name: 'Scholar Elira',
+        title: 'Keeper of Relics',
+        text: 'Your Holy Bag holds those sacred crystals separately from your everyday satchel. Press the star icon or H to inspect it!'
+      }
+    ]);
+  } else if (target.id === 'lumina') {
+    const flags = masterState.get().flags || {};
+    if (flags.trialCleared) {
+      dialogue.open([
+        {
+          avatarKey: 'lumina',
+          name: 'Arch-Fairy Lumina',
+          title: 'Elder of the Fairies',
+          text: 'You have proven your heart and steel against the Rift Warden. Rest inside the Grand Hall — dark skies loom ahead in the next chapter of Elysium.'
+        }
+      ]);
     } else {
-      hud.showToast('Royal Guard: "Stay vigilant, Sentinel. The astrolabe hums louder by the hour."', 3200);
+      dialogue.open([
+        {
+          avatarKey: 'lumina',
+          name: 'Arch-Fairy Lumina',
+          title: 'Elder of the Fairies',
+          text: 'Greetings, Celestial Sentinel. Feel how the Grand Hall fairies tremble? Shadows already test the outer edge of the plaza.'
+        },
+        {
+          avatarKey: 'lumina',
+          name: 'Arch-Fairy Lumina',
+          title: 'Elder of the Fairies',
+          text: 'Before the Seal weakens further, I entrust you with the Sanctum Trial. Defeat the Corrupted Wisps and the Rift Warden on the plaza!',
+          choices: [
+            { label: 'Accept Sanctum Trial', onPick: () => startSanctumTrial() },
+            { label: 'Open Holy Bag', onPick: () => holyBag.open() },
+            { label: 'Wait a moment', onPick: () => {} }
+          ]
+        }
+      ]);
     }
   }
 }
@@ -275,12 +525,32 @@ const hud = createHud({
     onRunToggle: (v) => controller.setRunning(v),
     onJump: () => { if (controller.jump()) audio.playJump(); },
     onAttack() {
+      if (playerDead || dialogue.isOpen() || holyBag.isOpen()) return;
       activeHero?.triggerAttack();
-      audio.playAttack();
+      if (zone === 'plaza') {
+        const hits = combat.playerMeleeAttack(controller.getPos(), controller.getYaw(), masterState.get().atk || 18);
+        if (hits > 0) audio.playHit();
+        else audio.playAttack();
+      } else {
+        audio.playAttack();
+      }
+    },
+    onSkill: triggerSkill,
+    onOpenHolyBag: () => {
+      if (holyBag.isOpen()) holyBag.close();
+      else holyBag.open();
+    },
+    onRespawn: () => {
+      playerDead = false;
+      const s = masterState.get();
+      masterState.restoreVitals(s.maxHp, s.maxMp);
+      controller.teleport(0, 12.2, 0, 0);
+      controller.setInputBlocked(false);
+      hud.showToast('Restored at the Fountain of Heaven.', 2200);
     },
     onInteract: handleInteract,
     onModalChange: (blocked) => {
-      controller.setInputBlocked(blocked);
+      controller.setInputBlocked(blocked || dialogue.isOpen() || holyBag.isOpen() || playerDead);
       audio.playTap();
     },
     onSettingsChange: (patch) => {
@@ -293,7 +563,7 @@ const hud = createHud({
     onToggleHeaven() {
       const next = masterState.get().heavenState === 'beautiful' ? 'destroyed' : 'beautiful';
       applyHeavenState(next);
-      pickups.setVisible(next === 'beautiful');
+      pickups.setVisible(next === 'beautiful' && zone === 'plaza');
       hud.showToast(next === 'destroyed' ? 'Heaven — Destroyed State (Same City)' : 'Heaven — Beautiful State');
     },
     onOpenSelect() { enterSelect(); }
@@ -328,14 +598,24 @@ function positionSelectCamera() {
 
 function enterSelect() {
   mode = 'select';
+  zone = 'plaza';
   selectStage.visible = true;
+  heaven.setVisible(true);
   heaven.setNpcsVisible(false);
+  grandHall.setVisible(false);
   pickups.setVisible(false);
+  combat.setVisible(false);
   if (activeHero) activeHero.root.visible = false;
+  controller.setZoneClamp(null);
+  controller.setCameraClamp(null);
+  controller.setFloorHeight(null);
   controller.setEnabled(false);
+  dialogue.close();
+  holyBag.close();
   selectUi.sync(masterState.get().characterId);
   selectUi.setVisible(true);
   hud.setVisible(false);
+  hud.setBoss(null);
   applyHeavenState('beautiful');
   updatePedestalHighlight();
   positionSelectCamera();
@@ -343,12 +623,19 @@ function enterSelect() {
 
 function enterPlay() {
   mode = 'play';
+  zone = 'plaza';
   selectStage.visible = false;
+  heaven.setVisible(true);
   heaven.setNpcsVisible(true);
+  grandHall.setVisible(false);
   pickups.setVisible(masterState.get().heavenState === 'beautiful');
+  combat.setVisible(true);
   selectUi.setVisible(false);
   spawnPlayerHero(masterState.get().characterId);
   activeHero.root.visible = true;
+  controller.setZoneClamp(null);
+  controller.setCameraClamp(null);
+  controller.setFloorHeight(null);
   controller.teleport(0, 12.2, 0, 0);
   controller.setEnabled(true);
   hud.setVisible(true);
@@ -381,7 +668,11 @@ function frame(now) {
 
   skyFx.update(dt);
   heaven.update(dt);
+  grandHall.update(dt);
   pickups.update(dt);
+  if (hurtInvuln > 0) hurtInvuln -= dt;
+  if (skillCd1 > 0) skillCd1 = Math.max(0, skillCd1 - dt);
+  if (skillCd2 > 0) skillCd2 = Math.max(0, skillCd2 - dt);
 
   if (mode === 'select') {
     maleHeroSelect.update(dt, { wave: false });
@@ -395,18 +686,29 @@ function frame(now) {
     positionSelectCamera();
   } else {
     controller.update(dt, activeHero);
-    // Auto-collect if hero walks directly onto a celestial pickup
-    if (masterState.get().heavenState === 'beautiful') {
+    const pausedOrModal = dialogue.isOpen() || holyBag.isOpen() || playerDead;
+    combat.update(dt, controller.getPos(), zone === 'plaza' && !pausedOrModal);
+    hud.setBoss(zone === 'plaza' ? combat.getActiveBoss() : null);
+    hud.setSkillCooldowns(skillCd1, skillCd2);
+
+    // Auto-collect if hero walks directly onto a celestial pickup on the plaza
+    if (zone === 'plaza' && masterState.get().heavenState === 'beautiful') {
       const closePickup = pickups.getNearby(controller.getPos(), 1.6);
       if (closePickup) collectWorldItem(closePickup);
     }
-    hud.setInteractPrompt(getNearbyInteractable());
+    hud.setInteractPrompt(pausedOrModal ? null : getNearbyInteractable());
     hud.drawMinimap(
       controller.getPos(),
       controller.getYaw(),
       heaven.getHeavenState(),
-      heaven.guardPos,
-      pickups.getActivePositions()
+      zone === 'plaza' ? heaven.guardPos : null,
+      zone === 'plaza' ? pickups.getActivePositions() : [],
+      {
+        zone,
+        hallDoorPos: heaven.hallDoorPos,
+        luminaPos: grandHall.luminaPos,
+        enemyDots: zone === 'plaza' ? combat.getEnemyPositions() : []
+      }
     );
   }
 
@@ -429,6 +731,21 @@ window.__ELYSIUM__ = {
   clearBag: () => inventory.clear(),
   getState: () => ({ ...masterState.get(), mode, bagItems: inventory.getItems() }),
   getPickups: () => pickups.getActivePositions(),
+  enterZone,
+  getZone: () => zone,
+  openHolyBag: () => holyBag.open(),
+  closeHolyBag: () => holyBag.close(),
+  startTrial: startSanctumTrial,
+  spawnBoss: () => combat.spawnBoss(),
+  getEnemyCount: () => combat.getEnemyCount(),
+  getBoss: () => combat.getActiveBoss(),
+  triggerSkill,
+  triggerAttackAndHit: () => {
+    activeHero?.triggerAttack();
+    return combat.playerMeleeAttack(controller.getPos(), controller.getYaw(), masterState.get().atk || 18);
+  },
+  isDialogueOpen: () => dialogue.isOpen(),
+  interactNow: handleInteract,
   getHero: () => ({
     x: controller.getPos().x,
     y: controller.getPos().y,
@@ -440,7 +757,7 @@ window.__ELYSIUM__ = {
     camDragging: controller.isCameraDragging()
   }),
   guardPos: () => ({ x: heaven.guardPos.x, z: heaven.guardPos.z }),
-  heroesReady: () => maleHeroSelect.isReady() && femaleHeroSelect.isReady() && heaven.isReady() && (!activeHero || activeHero.isReady()),
+  heroesReady: () => maleHeroSelect.isReady() && femaleHeroSelect.isReady() && heaven.isReady() && grandHall.isReady() && (!activeHero || activeHero.isReady()),
   triggerAttack: () => activeHero?.triggerAttack(),
   renderNow: renderFrame,
   setCamera: (x, y, z, lx, ly, lz) => {
