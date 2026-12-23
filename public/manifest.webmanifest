@@ -1,0 +1,9 @@
+{
+  "name": "ELYSIUM: The Fall of Heaven",
+  "short_name": "ELYSIUM",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "start_url": "./",
+  "background_color": "#0c1730",
+  "theme_color": "#0c1730"
+}

@@ -24,6 +24,14 @@ export function createDefaultState() {
       total: 1
     },
     flags: {},
+    collected: [],
+    settings: {
+      camSensitivity: 1.0,
+      invertY: false,
+      masterVolume: 0.7,
+      sfxEnabled: true,
+      musicEnabled: true
+    },
     realms: { heaven: 'beautiful' },
     // Architecturally separate Holy Bag for the 7 Celestial Crystals (future phases)
     holyBag: {
@@ -57,6 +65,8 @@ export function createMasterState() {
         ...base,
         ...parsed,
         objective: { ...base.objective, ...(parsed.objective || {}) },
+        settings: { ...base.settings, ...(parsed.settings || {}) },
+        collected: Array.isArray(parsed.collected) ? parsed.collected : [],
         holyBag: {
           crystals: { ...base.holyBag.crystals, ...((parsed.holyBag && parsed.holyBag.crystals) || {}) }
         },
@@ -109,6 +119,16 @@ export function createMasterState() {
     setBag(serialized) {
       state.bag = serialized;
       save();
+    },
+    updateSettings(patch) {
+      state.settings = { ...state.settings, ...patch };
+      save();
+    },
+    markCollected(pickupId) {
+      if (!state.collected.includes(pickupId)) {
+        state.collected.push(pickupId);
+        save();
+      }
     },
     reset() {
       state = createDefaultState();

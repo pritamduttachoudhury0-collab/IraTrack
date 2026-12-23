@@ -78,6 +78,17 @@ export const ITEM_ICONS = Object.freeze({
     <rect x="12" y="10" width="40" height="8" rx="4" fill="#e0be8c" stroke="#6e4620" stroke-width="2.5"/>
     <rect x="12" y="46" width="40" height="8" rx="4" fill="#e0be8c" stroke="#6e4620" stroke-width="2.5"/>
     <path d="M23 26h18M23 33h18M23 40h12" stroke="#8b6238" stroke-width="2.8" stroke-linecap="round"/>
+  </svg>`,
+
+  relic: `<svg viewBox="0 0 64 64" fill="none">
+    <circle cx="32" cy="32" r="21" stroke="url(#relGold)" stroke-width="4.5"/>
+    <ellipse cx="32" cy="32" rx="22" ry="9" transform="rotate(-32 32 32)" stroke="#ffe694" stroke-width="3"/>
+    <ellipse cx="32" cy="32" rx="22" ry="9" transform="rotate(32 32 32)" stroke="#f0be4a" stroke-width="2.6"/>
+    <polygon points="32,20 40,32 32,44 24,32" fill="url(#relGem)" stroke="#d8f8ff" stroke-width="2"/>
+    <defs>
+      <linearGradient id="relGold" x1="10" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#fff0aa"/><stop offset="1" stop-color="#b87e1b"/></linearGradient>
+      <linearGradient id="relGem" x1="24" y1="20" x2="40" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#d2f8ff"/><stop offset="1" stop-color="#2882f2"/></linearGradient>
+    </defs>
   </svg>`
 });
 
@@ -173,13 +184,24 @@ export const ITEM_CATALOG = Object.freeze({
   guard_letter: Object.freeze({
     id: 'guard_letter',
     name: 'Guard Orders',
-    category: 'Quest',
+    category: 'Quest Item',
     tab: 'quest',
     icon: 'scroll',
     color: '#ffe2a8',
     stackable: false,
     usable: false,
-    description: 'Report to the Royal Guard standing before the Central Fountain plaza.'
+    description: 'Royal orders received from the Guard before the Central Fountain plaza.'
+  }),
+  astrolabe_relic: Object.freeze({
+    id: 'astrolabe_relic',
+    name: 'Sunlit Astrolabe Relic',
+    category: 'Artefact',
+    tab: 'artefacts',
+    icon: 'relic',
+    color: '#ffe89a',
+    stackable: false,
+    usable: false,
+    description: 'An ancient miniature celestial compass discovered beside the Fountain of Heaven.'
   })
 });
 

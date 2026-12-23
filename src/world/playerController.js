@@ -1,113 +1,192 @@
 /**
- * ELYSIUM — Responsive Third-Person Player Controller & Smooth Camera
- * Supports keyboard (WASD/Arrows + Shift + Space + J/Enter Attack) & mobile virtual joystick.
- * Matches Panel 4 framing: player visible from behind, camera behind and slightly above.
+ * ELYSIUM — Phase 2 Third-Person Player Controller & Multi-Touch Camera
+ * - Left side: 360° analog movement joystick (independent pointerId in hud.js).
+ * - Right side: Smooth third-person camera rotation (independent camPointerId here).
+ * - Anti-clipping ray/cylinder pull-in against world colliders + ground height clamp.
+ * - Adjustable sensitivity, Invert Y, modal input blocking & safe blur/cancel cleanup.
  */
 import * as THREE from 'three';
 
 export function createPlayerController({ dom, camera, getColliders }) {
   const pos = new THREE.Vector3(0, 0, 12.2);
-  let yaw = 0; // 0 = facing north (-Z) directly toward the Fountain & Citadel!
+  let yaw = 0; // 0 = facing north (-Z) directly toward the Fountain & Citadel
   let vy = 0;
   let airborne = false;
   let running = false;
+
   let camYaw = 0;
-  let camPitch = 0.08;
-  let camDist = 5.7;
+  let camPitch = 0.14;
+  let camDist = 5.9;
+  let camSensitivity = 1.0;
+  let invertY = false;
 
   const keys = new Set();
   const joy = { x: 0, y: 0 };
   let enabled = false;
+  let inputBlocked = false;
 
-  // Pointer-drag camera orbit on canvas
-  let dragging = false;
+  // Dedicated per-pointerId camera rotation tracking (never collides with joystick finger!)
+  let camPointerId = null;
   let lastX = 0;
   let lastY = 0;
+
+  function clearActiveInputs() {
+    camPointerId = null;
+    joy.x = 0;
+    joy.y = 0;
+    keys.clear();
+  }
+
   dom.addEventListener('pointerdown', (e) => {
-    if (!enabled) return;
-    dragging = true;
+    if (!enabled || inputBlocked) return;
+    if (camPointerId !== null) return;
+    // Reserve left 40% strictly for the movement joystick on touch/pen devices
+    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    if (isTouch && e.clientX < window.innerWidth * 0.40) return;
+
+    camPointerId = e.pointerId;
     lastX = e.clientX;
     lastY = e.clientY;
-  });
-  window.addEventListener('pointermove', (e) => {
-    if (!enabled || !dragging) return;
-    camYaw -= (e.clientX - lastX) * 0.0065;
-    camPitch = Math.max(0.06, Math.min(0.68, camPitch + (e.clientY - lastY) * 0.005));
+    try { dom.setPointerCapture?.(e.pointerId); } catch {}
+  }, { passive: true });
+
+  dom.addEventListener('pointermove', (e) => {
+    if (!enabled || inputBlocked || e.pointerId !== camPointerId) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    const sensX = 0.0068 * camSensitivity;
+    const sensY = 0.0052 * camSensitivity;
+    camYaw -= dx * sensX;
+    camPitch = Math.max(0.05, Math.min(0.72, camPitch + (invertY ? -dy : dy) * sensY));
     lastX = e.clientX;
     lastY = e.clientY;
+  }, { passive: true });
+
+  const endCamPointer = (e) => {
+    if (e.pointerId !== camPointerId) return;
+    camPointerId = null;
+    try { dom.releasePointerCapture?.(e.pointerId); } catch {}
+  };
+  dom.addEventListener('pointerup', endCamPointer, { passive: true });
+  dom.addEventListener('pointercancel', endCamPointer, { passive: true });
+  dom.addEventListener('lostpointercapture', endCamPointer, { passive: true });
+
+  window.addEventListener('blur', clearActiveInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearActiveInputs();
   });
-  window.addEventListener('pointerup', () => { dragging = false; });
 
   window.addEventListener('keydown', (e) => {
+    if (!enabled || inputBlocked) return;
     keys.add(e.code);
-    if (enabled && e.code === 'Space' && !airborne) {
+    if (e.code === 'Space' && !airborne) {
+      e.preventDefault();
       vy = 8.4;
       airborne = true;
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
 
+  // Exact horizontal ray-cylinder intersection to pull camera in front of buildings/fountain/trees
+  function computeSafeCameraDistance(pivot, dir, maxDist) {
+    const cols = getColliders ? getColliders() : [];
+    const minDist = 2.05;
+    const camPad = 0.65;
+    const hLen = Math.hypot(dir.x, dir.z);
+    if (hLen < 1e-4) return maxDist;
+    const ux = dir.x / hLen;
+    const uz = dir.z / hLen;
+    let safeDist = maxDist;
+
+    for (const c of cols) {
+      const px = c.x - pivot.x;
+      const pz = c.z - pivot.z;
+      const proj = px * ux + pz * uz;
+      if (proj <= 0) continue; // obstacle is in front of hero, not behind toward camera
+      const maxH = safeDist * hLen;
+      const perpSq = px * px + pz * pz - proj * proj;
+      const limitR = c.r + camPad;
+      if (perpSq < limitR * limitR) {
+        const hitH = proj - Math.sqrt(limitR * limitR - perpSq);
+        if (hitH < maxH) {
+          const hitDist = Math.max(minDist, hitH / hLen);
+          if (hitDist < safeDist) safeDist = hitDist;
+        }
+      }
+    }
+    return Math.max(minDist, safeDist);
+  }
+
   function update(dt, hero) {
-    if (!enabled) return { speed: 0, running: false, pos, yaw };
+    if (!enabled) return { speed: 0, running: false, pos, yaw, airborne };
 
-    let ix = joy.x;
-    let iz = joy.y;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) iz -= 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) iz += 1;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+    let ix = inputBlocked ? 0 : joy.x;
+    let iz = inputBlocked ? 0 : joy.y;
+    if (!inputBlocked) {
+      if (keys.has('KeyW') || keys.has('ArrowUp')) iz -= 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) iz += 1;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+    }
 
-    const joyLen = Math.hypot(joy.x, joy.y);
-    const hasKeyMove = keys.has('KeyW') || keys.has('ArrowUp') || keys.has('KeyS') || keys.has('ArrowDown') || keys.has('KeyA') || keys.has('ArrowLeft') || keys.has('KeyD') || keys.has('ArrowRight');
+    const joyLen = inputBlocked ? 0 : Math.hypot(joy.x, joy.y);
+    const hasKeyMove = !inputBlocked && (
+      keys.has('KeyW') || keys.has('ArrowUp') ||
+      keys.has('KeyS') || keys.has('ArrowDown') ||
+      keys.has('KeyA') || keys.has('ArrowLeft') ||
+      keys.has('KeyD') || keys.has('ArrowRight')
+    );
     const len = Math.hypot(ix, iz);
     if (len > 1) { ix /= len; iz /= len; }
 
-    // Analog joystick threshold: slight pull = WALK, pulled to boundary (>= 0.72) = RUN!
+    // Analog joystick threshold: slight pull = WALK, outer boundary (>= 0.72) = RUN
     const joyRun = joyLen >= 0.72;
-    const isRun = running || keys.has('ShiftLeft') || keys.has('ShiftRight') || (joyRun && !hasKeyMove) || (joyRun && hasKeyMove);
+    const isRun = running || (!inputBlocked && (keys.has('ShiftLeft') || keys.has('ShiftRight'))) || joyRun;
     const walkSpd = 5.4;
     const runSpd = 9.6;
 
     let speed = 0;
     if (len > 0.08) {
+      const analogScale = hasKeyMove ? 1 : (isRun ? 1 : Math.max(0.32, Math.min(1, joyLen / 0.72)));
+      speed = (isRun ? runSpd : walkSpd) * analogScale;
       const sin = Math.sin(camYaw);
       const cos = Math.cos(camYaw);
-      const mx = ix * cos + iz * sin;
-      const mz = -ix * sin + iz * cos;
-      const moveSpd = isRun
-        ? runSpd
-        : (joyLen > 0.08 && !hasKeyMove
-            ? walkSpd * (0.45 + 0.55 * Math.min(1, joyLen / 0.72))
-            : walkSpd);
-      pos.x += mx * moveSpd * dt;
-      pos.z += mz * moveSpd * dt;
+      const wx = ix * cos + iz * sin;
+      const wz = -ix * sin + iz * cos;
+      pos.x += wx * speed * dt;
+      pos.z += wz * speed * dt;
 
-      // Smoothly turn hero toward travel direction (-Z is forward!)
-      const targetYaw = Math.atan2(-mx, -mz);
-      let dYaw = targetYaw - yaw;
-      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      yaw += dYaw * Math.min(1, dt * 11);
-      speed = moveSpd;
+      const targetYaw = Math.atan2(-wx, -wz);
+      let dyaw = targetYaw - yaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      yaw += dyaw * Math.min(1, dt * 11);
     }
 
-    // Clamp inside Heaven plaza bounds & push out of fountain/pillars/citadel
-    pos.x = Math.max(-28, Math.min(28, pos.x));
-    pos.z = Math.max(-22, Math.min(24, pos.z));
-    for (const c of getColliders()) {
+    // Clamp inside safe plaza circle
+    const maxR = 26.5;
+    const pr = Math.hypot(pos.x, pos.z);
+    if (pr > maxR) {
+      pos.x = (pos.x / pr) * maxR;
+      pos.z = (pos.z / pr) * maxR;
+    }
+
+    // Cylindrical prop collisions (fountain, arches, citadel, trees)
+    const cols = getColliders ? getColliders() : [];
+    for (const c of cols) {
       const dx = pos.x - c.x;
       const dz = pos.z - c.z;
       const d = Math.hypot(dx, dz);
-      const minR = c.r + 0.55;
-      if (d < minR && d > 0.001) {
-        pos.x = c.x + (dx / d) * minR;
-        pos.z = c.z + (dz / d) * minR;
+      const minD = c.r + 0.55;
+      if (d < minD && d > 0.001) {
+        pos.x = c.x + (dx / d) * minD;
+        pos.z = c.z + (dz / d) * minD;
       }
     }
 
-    // Vertical gravity & landing
+    // Vertical gravity & jump
     if (airborne || pos.y > 0) {
-      vy -= 22 * dt;
+      vy -= 21 * dt;
       pos.y += vy * dt;
       if (pos.y <= 0) {
         pos.y = 0;
@@ -122,26 +201,53 @@ export function createPlayerController({ dom, camera, getColliders }) {
       hero.update(dt, { speed, running: isRun, airborne });
     }
 
-    // Smooth camera behind & slightly above hero
+    // Smooth third-person camera with anti-clipping collision pull-in & ground clamp
     const lookTarget = new THREE.Vector3(pos.x, pos.y + 1.48, pos.z);
-    const ch = Math.cos(camPitch) * camDist;
-    const cy = Math.sin(camPitch) * camDist;
+    const ch = Math.cos(camPitch);
+    const cy = Math.sin(camPitch);
+    const camDir = new THREE.Vector3(Math.sin(camYaw) * ch, cy, Math.cos(camYaw) * ch);
+    const safeDist = computeSafeCameraDistance(lookTarget, camDir, camDist);
+
     const desiredCam = new THREE.Vector3(
-      pos.x + Math.sin(camYaw) * ch,
-      pos.y + 1.48 + cy,
-      pos.z + Math.cos(camYaw) * ch
+      lookTarget.x + camDir.x * safeDist,
+      Math.max(0.75, lookTarget.y + camDir.y * safeDist),
+      lookTarget.z + camDir.z * safeDist
     );
-    camera.position.lerp(desiredCam, Math.min(1, dt * 9));
+    camera.position.lerp(desiredCam, Math.min(1, dt * 10));
     camera.lookAt(lookTarget);
 
-    return { speed, running: isRun, pos, yaw };
+    return { speed, running: isRun, pos, yaw, airborne, camDist: safeDist };
   }
 
   return {
-    setEnabled(v) { enabled = v; },
-    setJoystick(x, y) { joy.x = x; joy.y = y; },
+    setEnabled(v) {
+      enabled = v;
+      if (!v) clearActiveInputs();
+    },
+    setInputBlocked(v) {
+      inputBlocked = v;
+      if (v) clearActiveInputs();
+    },
+    setSensitivity(v) {
+      camSensitivity = Math.max(0.4, Math.min(2.0, Number(v) || 1.0));
+    },
+    setInvertY(v) {
+      invertY = Boolean(v);
+    },
+    setJoystick(x, y) {
+      if (inputBlocked) return;
+      joy.x = x;
+      joy.y = y;
+    },
     setRunning(v) { running = v; },
-    jump() { if (enabled && !airborne) { vy = 8.4; airborne = true; } },
+    jump() {
+      if (enabled && !inputBlocked && !airborne) {
+        vy = 8.4;
+        airborne = true;
+        return true;
+      }
+      return false;
+    },
     teleport(x, z, newYaw = 0, newCamYaw = 0) {
       pos.set(x, 0, z);
       yaw = newYaw;
@@ -151,6 +257,10 @@ export function createPlayerController({ dom, camera, getColliders }) {
     },
     getPos: () => pos,
     getYaw: () => yaw,
+    getCamYaw: () => camYaw,
+    getCamPitch: () => camPitch,
+    isCameraDragging: () => camPointerId !== null,
+    getCameraDistance: () => camera.position.distanceTo(new THREE.Vector3(pos.x, pos.y + 1.48, pos.z)),
     update
   };
 }

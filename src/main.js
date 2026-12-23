@@ -9,10 +9,12 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { createMasterState } from './core/state.js';
 import { createInventory } from './core/inventory.js';
+import { createAudio } from './core/audio.js';
 import { createFxTextures, buildEnvMaps } from './world/envAndFx.js';
 import { createGLBHero } from './world/glbHero.js';
 import { createSkyAndParticles } from './world/skyAndFx.js';
 import { buildHeaven } from './world/heavenBuilder.js';
+import { createPickups } from './world/pickups.js';
 import { createPlayerController } from './world/playerController.js';
 import { createCharacterSelect } from './ui/characterSelect.js';
 import { createHud } from './ui/hud.js';
@@ -82,9 +84,12 @@ const rim = new THREE.DirectionalLight(0xaad8ff, 0.72);
 rim.position.set(-20, 18, -32);
 scene.add(rim);
 
-// --- World, Sky & Particles ---
+// --- World, Sky, Collectibles & Audio ---
+const audio = createAudio(masterState.get().settings);
 const skyFx = createSkyAndParticles(scene);
 const heaven = buildHeaven(scene, fx);
+const pickups = createPickups(scene, masterState.get().collected);
+window.addEventListener('pointerdown', () => audio.unlock(), { once: true, passive: true });
 
 // --- Character Selection Pedestals & Fixed Dual Heroes (z = +18 archway, Panel 1!) ---
 const selectStage = new THREE.Group();
@@ -207,6 +212,60 @@ const selectUi = createCharacterSelect({
   }
 });
 
+function collectWorldItem(pickup) {
+  const got = pickups.collect(pickup.id);
+  if (!got) return false;
+  const added = inventory.addItem(got.itemId, got.qty);
+  if (!added) {
+    hud.showToast('Inventory full (12 / 12)!', 2600);
+    return false;
+  }
+  masterState.markCollected(got.id);
+  audio.playPickup();
+  hud.showToast(`Collected ${got.label} (+${got.qty}) → ${got.category}`, 3000);
+  return true;
+}
+
+function getNearbyInteractable() {
+  if (mode !== 'play' || masterState.get().heavenState !== 'beautiful') return null;
+  const p = controller.getPos();
+  // Prioritize nearby collectible item prompt
+  const nearbyPickup = pickups.getNearby(p, 3.2);
+  if (nearbyPickup) {
+    return { id: 'pickup', pickup: nearbyPickup, label: 'Collect', sub: nearbyPickup.label };
+  }
+  const d = Math.hypot(p.x - heaven.guardPos.x, p.z - heaven.guardPos.z);
+  if (d < 4.8) {
+    return { id: 'guard', label: 'Talk', sub: 'Royal Guard' };
+  }
+  return null;
+}
+
+function handleInteract() {
+  const target = getNearbyInteractable();
+  if (!target) return;
+  if (target.id === 'pickup') {
+    collectWorldItem(target.pickup);
+    return;
+  }
+  if (target.id === 'guard') {
+    audio.playTalk();
+    const obj = masterState.get().objective;
+    if (obj.done < obj.total) {
+      masterState.setObjective('Guard Spoken To', 1, 1, 'talk_guard');
+      heaven.setQuestMarkVisible(false);
+      inventory.addItem('guard_letter', 1);
+      hud.showToast('Royal Guard: "Welcome, Celestial Guard. The sky spire grows restless…" (+Guard Orders)', 3800);
+    } else {
+      hud.showToast('Royal Guard: "Stay vigilant, Sentinel. The astrolabe hums louder by the hour."', 3200);
+    }
+  }
+}
+
+// Apply saved camera settings immediately
+controller.setSensitivity(masterState.get().settings.camSensitivity);
+controller.setInvertY(masterState.get().settings.invertY);
+
 const hud = createHud({
   container: app,
   state: masterState,
@@ -214,25 +273,45 @@ const hud = createHud({
   callbacks: {
     onJoystick: (x, y) => controller.setJoystick(x, y),
     onRunToggle: (v) => controller.setRunning(v),
+    onJump: () => { if (controller.jump()) audio.playJump(); },
     onAttack() {
       activeHero?.triggerAttack();
-      const p = controller.getPos();
-      const d = Math.hypot(p.x - heaven.guardPos.x, p.z - heaven.guardPos.z);
-      if (d < 4.5 && masterState.get().heavenState === 'beautiful') {
-        masterState.setObjective('Guard Spoken To', 1, 1, 'talk_guard');
-        heaven.setQuestMarkVisible(false);
-        inventory.addItem('guard_letter', 1);
-        hud.showToast('Royal Guard: "Welcome, Celestial Guard. The sky spire grows restless…" (+Guard Orders)', 3600);
-      }
+      audio.playAttack();
+    },
+    onInteract: handleInteract,
+    onModalChange: (blocked) => {
+      controller.setInputBlocked(blocked);
+      audio.playTap();
+    },
+    onSettingsChange: (patch) => {
+      masterState.updateSettings(patch);
+      const cfg = masterState.get().settings;
+      controller.setSensitivity(cfg.camSensitivity);
+      controller.setInvertY(cfg.invertY);
+      audio.syncSettings(cfg);
     },
     onToggleHeaven() {
       const next = masterState.get().heavenState === 'beautiful' ? 'destroyed' : 'beautiful';
       applyHeavenState(next);
+      pickups.setVisible(next === 'beautiful');
       hud.showToast(next === 'destroyed' ? 'Heaven — Destroyed State (Same City)' : 'Heaven — Beautiful State');
     },
     onOpenSelect() { enterSelect(); }
   }
 });
+
+// Block browser pinch-zoom, double-tap zoom, Safari gesture zoom, and context menu over the game
+document.addEventListener('touchstart', (e) => {
+  if (e.touches.length > 1) e.preventDefault();
+}, { passive: false });
+document.addEventListener('touchmove', (e) => {
+  if (e.touches.length > 1) e.preventDefault();
+}, { passive: false });
+['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+  document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+});
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function updatePedestalHighlight() {
   malePed.material.color.setHex(selectId === 'male' ? 0xffe482 : 0x7cb4ff);
@@ -251,6 +330,7 @@ function enterSelect() {
   mode = 'select';
   selectStage.visible = true;
   heaven.setNpcsVisible(false);
+  pickups.setVisible(false);
   if (activeHero) activeHero.root.visible = false;
   controller.setEnabled(false);
   selectUi.sync(masterState.get().characterId);
@@ -265,6 +345,7 @@ function enterPlay() {
   mode = 'play';
   selectStage.visible = false;
   heaven.setNpcsVisible(true);
+  pickups.setVisible(masterState.get().heavenState === 'beautiful');
   selectUi.setVisible(false);
   spawnPlayerHero(masterState.get().characterId);
   activeHero.root.visible = true;
@@ -280,13 +361,18 @@ applyHeavenState(masterState.get().heavenState);
 if (masterState.get().characterConfirmed) enterPlay();
 else enterSelect();
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+function syncViewportSize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  composer?.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(w, h);
+  composer?.setSize(w, h);
   if (mode === 'select') positionSelectCamera();
-});
+}
+window.addEventListener('resize', syncViewportSize);
+window.addEventListener('orientationchange', () => setTimeout(syncViewportSize, 120));
+window.visualViewport?.addEventListener('resize', syncViewportSize);
 
 let prev = performance.now();
 function frame(now) {
@@ -295,6 +381,7 @@ function frame(now) {
 
   skyFx.update(dt);
   heaven.update(dt);
+  pickups.update(dt);
 
   if (mode === 'select') {
     maleHeroSelect.update(dt, { wave: false });
@@ -308,7 +395,19 @@ function frame(now) {
     positionSelectCamera();
   } else {
     controller.update(dt, activeHero);
-    hud.drawMinimap(controller.getPos(), controller.getYaw(), heaven.getHeavenState(), heaven.guardPos);
+    // Auto-collect if hero walks directly onto a celestial pickup
+    if (masterState.get().heavenState === 'beautiful') {
+      const closePickup = pickups.getNearby(controller.getPos(), 1.6);
+      if (closePickup) collectWorldItem(closePickup);
+    }
+    hud.setInteractPrompt(getNearbyInteractable());
+    hud.drawMinimap(
+      controller.getPos(),
+      controller.getYaw(),
+      heaven.getHeavenState(),
+      heaven.guardPos,
+      pickups.getActivePositions()
+    );
   }
 
   renderFrame();
@@ -322,13 +421,25 @@ window.__ELYSIUM__ = {
   enterSelect,
   setHeavenState: (hs) => applyHeavenState(hs),
   teleport: (x, z, yaw = 0, camYaw = 0) => { controller.teleport(x, z, yaw, camYaw); controller.update(0.016, activeHero); },
-  openBag: () => hud.openBag(),
+  openBag: (tab) => hud.openBag(tab),
   closeBag: () => hud.closeBag(),
-  openPause: () => hud.openPause(),
+  openPause: (view) => hud.openPause(view),
   closePause: () => hud.closePause(),
   addItem: (id, qty = 1) => inventory.addItem(id, qty),
   clearBag: () => inventory.clear(),
   getState: () => ({ ...masterState.get(), mode, bagItems: inventory.getItems() }),
+  getPickups: () => pickups.getActivePositions(),
+  getHero: () => ({
+    x: controller.getPos().x,
+    y: controller.getPos().y,
+    z: controller.getPos().z,
+    yaw: controller.getYaw(),
+    camYaw: controller.getCamYaw(),
+    camPitch: controller.getCamPitch(),
+    camDist: controller.getCameraDistance(),
+    camDragging: controller.isCameraDragging()
+  }),
+  guardPos: () => ({ x: heaven.guardPos.x, z: heaven.guardPos.z }),
   heroesReady: () => maleHeroSelect.isReady() && femaleHeroSelect.isReady() && heaven.isReady() && (!activeHero || activeHero.isReady()),
   triggerAttack: () => activeHero?.triggerAttack(),
   renderNow: renderFrame,

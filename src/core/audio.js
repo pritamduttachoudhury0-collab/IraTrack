@@ -1,0 +1,103 @@
+/**
+ * ELYSIUM — Lightweight Zero-Asset Web Audio Engine
+ * Provides subtle celestial chimes, UI ticks, sword swoosh, jump lift & soft ambient drone.
+ * Respects browser autoplay unlock rules and Pause Menu audio settings.
+ */
+export function createAudio(initialSettings = {}) {
+  let ctx = null;
+  let masterGain = null;
+  let ambientOsc = null;
+  let ambientGain = null;
+
+  let masterVolume = typeof initialSettings.masterVolume === 'number' ? initialSettings.masterVolume : 0.7;
+  let sfxEnabled = initialSettings.sfxEnabled !== false;
+  let musicEnabled = initialSettings.musicEnabled !== false;
+
+  function ensureContext() {
+    if (ctx) {
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return ctx;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      ctx = new AC();
+      masterGain = ctx.createGain();
+      masterGain.gain.value = masterVolume;
+      masterGain.connect(ctx.destination);
+      startAmbient();
+    } catch {
+      ctx = null;
+    }
+    return ctx;
+  }
+
+  function startAmbient() {
+    if (!ctx || ambientOsc) return;
+    try {
+      ambientOsc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      ambientGain = ctx.createGain();
+
+      ambientOsc.type = 'sine';
+      ambientOsc.frequency.value = 196.0; // soft G3 celestial pad
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.14;
+      lfoGain.gain.value = 1.6;
+      lfo.connect(lfoGain);
+      lfoGain.connect(ambientOsc.frequency);
+
+      ambientGain.gain.value = musicEnabled ? 0.025 : 0;
+      ambientOsc.connect(ambientGain);
+      ambientGain.connect(masterGain);
+
+      ambientOsc.start();
+      lfo.start();
+    } catch {}
+  }
+
+  function syncSettings(s) {
+    if (typeof s.masterVolume === 'number') masterVolume = Math.max(0, Math.min(1, s.masterVolume));
+    if (typeof s.sfxEnabled === 'boolean') sfxEnabled = s.sfxEnabled;
+    if (typeof s.musicEnabled === 'boolean') musicEnabled = s.musicEnabled;
+    if (masterGain && ctx) masterGain.gain.setTargetAtTime(masterVolume, ctx.currentTime, 0.04);
+    if (ambientGain && ctx) ambientGain.gain.setTargetAtTime(musicEnabled ? 0.025 : 0, ctx.currentTime, 0.08);
+  }
+
+  function tone(freq, dur = 0.16, type = 'triangle', vol = 0.12, slideTo = null) {
+    if (!sfxEnabled) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const t = c.currentTime;
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
+  return {
+    unlock: () => ensureContext(),
+    syncSettings,
+    playTap: () => tone(520, 0.07, 'sine', 0.06, 620),
+    playJump: () => tone(210, 0.19, 'sine', 0.09, 440),
+    playAttack: () => tone(420, 0.14, 'sawtooth', 0.055, 130),
+    playTalk: () => {
+      tone(587.3, 0.12, 'triangle', 0.08, 659.2);
+      setTimeout(() => tone(880, 0.18, 'sine', 0.07), 75);
+    },
+    playPickup: () => {
+      tone(659.2, 0.14, 'sine', 0.09);
+      setTimeout(() => tone(880, 0.16, 'sine', 0.09), 70);
+      setTimeout(() => tone(1174.6, 0.24, 'triangle', 0.08), 140);
+    }
+  };
+}

@@ -18,12 +18,15 @@ const ICON_SWORD_BTN = `<svg viewBox="0 0 64 64" fill="none">
 </svg>`;
 const ICON_FULL_ENTER = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>`;
 const ICON_FULL_EXIT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>`;
+const ICON_JUMP = `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6"/><path d="M6.5 11.5L12 6l5.5 5.5"/><path d="M7 20.5h10"/></svg>`;
+const ICON_TALK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14a3 3 0 0 1-3 3H8l-5 4V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8z"/><circle cx="8.5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1" fill="currentColor" stroke="none"/></svg>`;
+const ICON_ROTATE = `<svg viewBox="0 0 64 64" fill="none" stroke="#ffe694" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="18" y="10" width="28" height="44" rx="5"/><line x1="28" y1="47" x2="36" y2="47"/><path d="M52 24a20 20 0 0 1-6 22"/><polyline points="48 40 46 46 52 46"/></svg>`;
 
 const TABS = [
   { id: 'bag', label: 'Bag', icon: ITEM_ICONS.bag },
-  { id: 'items', label: 'Items', icon: ITEM_ICONS.sword },
   { id: 'materials', label: 'Materials', icon: ITEM_ICONS.shard },
-  { id: 'quest', label: 'Quest', icon: ITEM_ICONS.scroll }
+  { id: 'quest', label: 'Quest', icon: ITEM_ICONS.scroll },
+  { id: 'artefacts', label: 'Artefacts', icon: ITEM_ICONS.relic }
 ];
 
 export function createHud({ container, state, inventory, callbacks }) {
@@ -86,21 +89,46 @@ export function createHud({ container, state, inventory, callbacks }) {
       <button class="hud-act run" data-role="run" type="button" title="Run / Sprint">
         ${ICON_RUN}
       </button>
+      <button class="hud-act jump" data-role="jump" type="button" title="Jump (Space)">
+        ${ICON_JUMP}
+      </button>
       <button class="hud-act attack" data-role="attack" type="button" title="Attack (F)">
         ${ICON_SWORD_BTN}
       </button>
     </div>
 
-    <div class="hud-hint">WASD / Joystick (Edge = Run) · Shift Run · Space Jump · F Attack · B Bag</div>
+    <button class="hud-interact hidden" data-role="interact" type="button">
+      <span class="hud-interact-ico">${ICON_TALK}</span>
+      <span class="hud-interact-txt">
+        <b data-role="interact-label">Talk</b>
+        <small data-role="interact-sub">Royal Guard</small>
+      </span>
+      <kbd>E</kbd>
+    </button>
+
+    <div class="hud-hint">Left: Joystick (Edge = Run) · Right Drag: Camera · Space Jump · F Attack · E Talk · B Bag</div>
   `;
   container.appendChild(root);
+
+  // Portrait orientation lock guard (shown only if device rotates upright)
+  const orientGuard = document.createElement('div');
+  orientGuard.className = 'orient-guard hidden';
+  orientGuard.innerHTML = `
+    <div class="orient-card">
+      <div class="orient-ico">${ICON_ROTATE}</div>
+      <h2>Rotate to Landscape</h2>
+      <p>ELYSIUM is designed for horizontal two-thumb gameplay. Turn your phone sideways or tap below to lock fullscreen landscape.</p>
+      <button class="orient-btn" data-role="orient-fs" type="button">Fullscreen Landscape</button>
+    </div>
+  `;
+  container.appendChild(orientGuard);
 
   // Toast message
   const toastEl = document.createElement('div');
   toastEl.className = 'hud-toast hidden';
   container.appendChild(toastEl);
 
-  // Exact mockup Inventory Panel (floats on right side so hero stays visible!)
+  // Exact mockup Inventory Panel + Character Portrait/Name & Capacity (floats on right side so hero stays visible!)
   const bagModal = document.createElement('div');
   bagModal.className = 'inv-overlay hidden';
   bagModal.innerHTML = `
@@ -108,7 +136,15 @@ export function createHud({ container, state, inventory, callbacks }) {
       <div class="inv-corner-bag">${ITEM_ICONS.bag}</div>
       <div class="inv-head">
         <h2>Inventory</h2>
+        <span class="inv-cap" data-role="inv-cap">4 / 12</span>
         <button class="inv-close" data-role="bag-close" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="inv-hero-row">
+        <img class="inv-hero-pic" data-role="inv-portrait" alt="Hero" />
+        <div class="inv-hero-meta">
+          <b data-role="inv-name">Kael</b>
+          <small data-role="inv-sub">Celestial Guard · Lv. 1</small>
+        </div>
       </div>
       <div class="inv-tabs" data-role="inv-tabs"></div>
       <div class="inv-grid" data-role="bag-grid"></div>
@@ -118,23 +154,71 @@ export function createHud({ container, state, inventory, callbacks }) {
   `;
   container.appendChild(bagModal);
 
-  // Pause Modal (Beautiful <-> Destroyed Heaven toggle!)
+  // Phase 2 Pause Menu (Resume, Settings, Controls, Audio, Heaven Toggle, Return to Main Menu)
   const pauseModal = document.createElement('div');
   pauseModal.className = 'modal-backdrop hidden';
   pauseModal.innerHTML = `
-    <div class="modal-panel" style="width:min(380px,92vw)">
+    <div class="modal-panel pause-panel">
       <div class="modal-head">
-        <h2>PAUSED</h2>
+        <h2 data-role="pause-title">PAUSED</h2>
         <button class="modal-close" data-role="pause-close" type="button">✕</button>
       </div>
-      <div class="pause-list">
-        <button class="pause-btn primary" data-act="resume" type="button">Resume Game <small>Esc</small></button>
-        <button class="pause-btn" data-act="bag" type="button">Open Inventory <small>B / I</small></button>
-        <button class="pause-btn" data-act="fullscreen" type="button"><span data-role="fs-label">Enter Fullscreen</span><small>Screen</small></button>
-        <button class="pause-btn" data-act="toggle-heaven" type="button">
-          <span data-role="heaven-label">Preview Destroyed Heaven</span><small>Same City</small>
-        </button>
-        <button class="pause-btn" data-act="select" type="button">Character Select <small>Switch Hero</small></button>
+
+      <div class="pause-view" data-view="main">
+        <div class="pause-list">
+          <button class="pause-btn primary" data-act="resume" type="button">Resume <small>Esc</small></button>
+          <button class="pause-btn" data-act="open-settings" type="button">Settings <small>Camera</small></button>
+          <button class="pause-btn" data-act="open-controls" type="button">Controls <small>Touch / Keys</small></button>
+          <button class="pause-btn" data-act="open-audio" type="button">Audio Settings <small>Volume</small></button>
+          <button class="pause-btn" data-act="toggle-heaven" type="button">
+            <span data-role="heaven-label">Preview Destroyed Heaven</span><small>Same City</small>
+          </button>
+          <button class="pause-btn" data-act="select" type="button">Return to Main Menu <small>Select Hero</small></button>
+        </div>
+      </div>
+
+      <div class="pause-view hidden" data-view="settings">
+        <div class="setting-row">
+          <label for="cam-sens">Camera Sensitivity <b data-role="sens-val">1.0×</b></label>
+          <input id="cam-sens" data-role="cam-sens" type="range" min="0.4" max="2.0" step="0.1" value="1.0" />
+        </div>
+        <label class="setting-toggle">
+          <span>Invert Vertical Camera</span>
+          <input data-role="invert-y" type="checkbox" />
+        </label>
+        <div class="pause-list">
+          <button class="pause-btn" data-act="fullscreen" type="button"><span data-role="fs-label">Enter Fullscreen</span><small>Screen</small></button>
+          <button class="pause-btn primary" data-act="back-main" type="button">Back</button>
+        </div>
+      </div>
+
+      <div class="pause-view hidden" data-view="controls">
+        <ul class="ctrl-list">
+          <li><b>Left Thumb</b> — Joystick (360° walk; push to edge to run)</li>
+          <li><b>Right Thumb</b> — Drag on right side to rotate camera</li>
+          <li><b>Jump / Space</b> — Jump over plaza obstacles</li>
+          <li><b>Sword / F</b> — Melee swing attack</li>
+          <li><b>Talk / Collect / E</b> — Contextual button when near NPC or item</li>
+          <li><b>Bag / B</b> — Open or close Inventory</li>
+          <li><b>Pause / Esc</b> — Open this menu</li>
+        </ul>
+        <button class="pause-btn primary" data-act="back-main" type="button">Back</button>
+      </div>
+
+      <div class="pause-view hidden" data-view="audio">
+        <div class="setting-row">
+          <label for="aud-vol">Master Volume <b data-role="vol-val">70%</b></label>
+          <input id="aud-vol" data-role="aud-vol" type="range" min="0" max="1" step="0.05" value="0.7" />
+        </div>
+        <label class="setting-toggle">
+          <span>Sound Effects (SFX)</span>
+          <input data-role="aud-sfx" type="checkbox" checked />
+        </label>
+        <label class="setting-toggle">
+          <span>Ambient Music</span>
+          <input data-role="aud-music" type="checkbox" checked />
+        </label>
+        <button class="pause-btn primary" data-act="back-main" type="button">Back</button>
       </div>
     </div>
   `;
@@ -153,12 +237,29 @@ export function createHud({ container, state, inventory, callbacks }) {
   const mapCv = root.querySelector('[data-role="map"]');
   const mapCtx = mapCv.getContext('2d');
   const invTabs = bagModal.querySelector('[data-role="inv-tabs"]');
+  const invCap = bagModal.querySelector('[data-role="inv-cap"]');
+  const invPortrait = bagModal.querySelector('[data-role="inv-portrait"]');
+  const invName = bagModal.querySelector('[data-role="inv-name"]');
+  const invSub = bagModal.querySelector('[data-role="inv-sub"]');
   const bagGrid = bagModal.querySelector('[data-role="bag-grid"]');
   const bagDetail = bagModal.querySelector('[data-role="bag-detail"]');
   const heavenLabel = pauseModal.querySelector('[data-role="heaven-label"]');
+  const pauseTitle = pauseModal.querySelector('[data-role="pause-title"]');
+  const camSensInput = pauseModal.querySelector('[data-role="cam-sens"]');
+  const sensVal = pauseModal.querySelector('[data-role="sens-val"]');
+  const invertYInput = pauseModal.querySelector('[data-role="invert-y"]');
+  const audVolInput = pauseModal.querySelector('[data-role="aud-vol"]');
+  const volVal = pauseModal.querySelector('[data-role="vol-val"]');
+  const audSfxInput = pauseModal.querySelector('[data-role="aud-sfx"]');
+  const audMusicInput = pauseModal.querySelector('[data-role="aud-music"]');
   const joyEl = root.querySelector('[data-role="joy"]');
   const knobEl = root.querySelector('[data-role="joy-knob"]');
   const joyModeEl = root.querySelector('[data-role="joy-mode"]');
+  const jumpBtn = root.querySelector('[data-role="jump"]');
+  const interactBtn = root.querySelector('[data-role="interact"]');
+  const interactLabelEl = root.querySelector('[data-role="interact-label"]');
+  const interactSubEl = root.querySelector('[data-role="interact-sub"]');
+  const orientFsBtn = orientGuard.querySelector('[data-role="orient-fs"]');
 
   let toastTimer = 0;
   let activeTab = 'bag';
@@ -184,25 +285,40 @@ export function createHud({ container, state, inventory, callbacks }) {
     try {
       const el = document.documentElement;
       if (document.fullscreenElement || document.webkitFullscreenElement) {
+        try { screen.orientation?.unlock?.(); } catch {}
         if (document.exitFullscreen) await document.exitFullscreen();
         else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
       } else {
-        if (el.requestFullscreen) await el.requestFullscreen();
+        if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
         else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
         else showToast('Fullscreen not supported on this browser.');
+        // Lock to landscape when allowed (Android Chrome in fullscreen!)
+        try { await screen.orientation?.lock?.('landscape'); } catch {}
       }
     } catch {
       showToast('Tap again or allow fullscreen permission.');
     }
     syncFullscreenUI();
+    syncOrientationGuard();
   }
-  document.addEventListener('fullscreenchange', syncFullscreenUI);
-  document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
+  function syncOrientationGuard() {
+    const isPortrait = window.innerHeight > window.innerWidth * 1.05;
+    orientGuard.classList.toggle('hidden', !isPortrait);
+  }
+  document.addEventListener('fullscreenchange', () => { syncFullscreenUI(); syncOrientationGuard(); });
+  document.addEventListener('webkitfullscreenchange', () => { syncFullscreenUI(); syncOrientationGuard(); });
+  window.addEventListener('resize', syncOrientationGuard);
+  window.addEventListener('orientationchange', () => setTimeout(syncOrientationGuard, 120));
+  window.visualViewport?.addEventListener('resize', syncOrientationGuard);
+  orientFsBtn.addEventListener('click', toggleFullscreen);
 
   function syncState() {
     const s = state.get();
     const def = getCharacterDef(s.characterId);
     portraitImg.src = def.portrait;
+    invPortrait.src = def.portrait;
+    invName.textContent = def.name;
+    invSub.textContent = `Celestial Guard · Lv. ${s.level}`;
     lvEl.textContent = `Lv. ${s.level}`;
     hpFill.style.width = `${Math.round((s.hp / s.maxHp) * 100)}%`;
     mpFill.style.width = `${Math.round((s.mp / s.maxMp) * 100)}%`;
@@ -211,6 +327,17 @@ export function createHud({ container, state, inventory, callbacks }) {
     heavenLabel.textContent = s.heavenState === 'destroyed'
       ? 'Restore Beautiful Heaven'
       : 'Preview Destroyed Heaven';
+
+    const cfg = s.settings || {};
+    const sens = typeof cfg.camSensitivity === 'number' ? cfg.camSensitivity : 1.0;
+    camSensInput.value = String(sens);
+    sensVal.textContent = `${sens.toFixed(1)}×`;
+    invertYInput.checked = Boolean(cfg.invertY);
+    const vol = typeof cfg.masterVolume === 'number' ? cfg.masterVolume : 0.7;
+    audVolInput.value = String(vol);
+    volVal.textContent = `${Math.round(vol * 100)}%`;
+    audSfxInput.checked = cfg.sfxEnabled !== false;
+    audMusicInput.checked = cfg.musicEnabled !== false;
   }
 
   function getFilteredItems() {
@@ -236,6 +363,8 @@ export function createHud({ container, state, inventory, callbacks }) {
 
   function renderBag() {
     renderTabs();
+    const totalUsed = inventory.getItems().length;
+    invCap.textContent = `${totalUsed} / ${inventory.capacity}`;
     const items = getFilteredItems();
     let sel = items.find((i) => i.id === selectedItemId) || items[0] || null;
     if (sel) selectedItemId = sel.id;
@@ -258,10 +387,11 @@ export function createHud({ container, state, inventory, callbacks }) {
     }
 
     if (!sel) {
+      const label = TABS.find((t) => t.id === activeTab)?.label || activeTab;
       bagDetail.innerHTML = `
         <div class="inv-detail-txt">
           <b>Empty</b>
-          <p>No items in ${activeTab.charAt(0).toUpperCase() + activeTab.slice(1)} yet.</p>
+          <p>No items in ${label} yet. Explore the plaza to collect discoveries.</p>
         </div>`;
     } else {
       bagDetail.innerHTML = `
@@ -283,7 +413,7 @@ export function createHud({ container, state, inventory, callbacks }) {
   }
 
   // Real-time circular parchment compass minimap matching mockup!
-  function drawMinimap(playerPos, playerYaw, heavenState, guardPos) {
+  function drawMinimap(playerPos, playerYaw, heavenState, guardPos, pickupDots = []) {
     const W = mapCv.width;
     const cx = W / 2;
     const cy = W / 2;
@@ -321,6 +451,19 @@ export function createHud({ container, state, inventory, callbacks }) {
     mapCtx.beginPath();
     mapCtx.arc(cx, cy - 6.5 * scale * 0.8, 6.5, 0, Math.PI * 2);
     mapCtx.fill();
+
+    // Collectible dots (cyan = Materials, bright gold = Artefacts)
+    if (!ruined && Array.isArray(pickupDots)) {
+      for (const dot of pickupDots) {
+        mapCtx.fillStyle = dot.kind === 'relic' ? '#ffdf64' : '#64e8ff';
+        mapCtx.strokeStyle = '#14305a';
+        mapCtx.lineWidth = 1.2;
+        mapCtx.beginPath();
+        mapCtx.arc(cx + dot.x * scale, cy + dot.z * scale * 0.8, dot.kind === 'relic' ? 4.4 : 3.4, 0, Math.PI * 2);
+        mapCtx.fill();
+        mapCtx.stroke();
+      }
+    }
 
     // Guard quest dot
     if (guardPos && !ruined) {
@@ -375,58 +518,116 @@ export function createHud({ container, state, inventory, callbacks }) {
     callbacks.onJoystick?.(nx, ny);
   }
   joyEl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (joyId !== null) return;
     joyId = e.pointerId;
-    joyEl.setPointerCapture?.(e.pointerId);
+    try { joyEl.setPointerCapture?.(e.pointerId); } catch {}
     updateJoy(e.clientX, e.clientY);
-  });
+  }, { passive: false });
   joyEl.addEventListener('pointermove', (e) => {
-    if (e.pointerId === joyId) updateJoy(e.clientX, e.clientY);
-  });
-  const endJoy = (e) => {
     if (e.pointerId !== joyId) return;
+    e.stopPropagation();
+    e.preventDefault();
+    updateJoy(e.clientX, e.clientY);
+  }, { passive: false });
+  // Safe release helper for joystick (called on pointerup/cancel/blur/modal open)
+  function resetJoy() {
     joyId = null;
     knobEl.style.transform = '';
     joyEl.classList.remove('is-run', 'is-walk');
     joyModeEl.textContent = '';
     callbacks.onJoystick?.(0, 0);
+  }
+  const endJoy = (e) => {
+    if (e.pointerId !== joyId) return;
+    try { joyEl.releasePointerCapture?.(e.pointerId); } catch {}
+    resetJoy();
   };
   joyEl.addEventListener('pointerup', endJoy);
   joyEl.addEventListener('pointercancel', endJoy);
+  joyEl.addEventListener('lostpointercapture', endJoy);
+  window.addEventListener('blur', resetJoy);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) resetJoy(); });
 
-  // Action buttons & modal state
-  const openBag = () => {
+  // Pause sub-view switcher
+  const PAUSE_TITLES = { main: 'PAUSED', settings: 'SETTINGS', controls: 'CONTROLS', audio: 'AUDIO SETTINGS' };
+  function setPauseView(viewName) {
+    pauseTitle.textContent = PAUSE_TITLES[viewName] || 'PAUSED';
+    pauseModal.querySelectorAll('.pause-view').forEach((v) => {
+      v.classList.toggle('hidden', v.dataset.view !== viewName);
+    });
+  }
+
+  // Action buttons & modal state (automatically blocks gameplay input while open!)
+  const notifyModalState = () => {
+    const blocked = !bagModal.classList.contains('hidden') || !pauseModal.classList.contains('hidden');
+    if (blocked) resetJoy();
+    callbacks.onModalChange?.(blocked);
+  };
+  const openBag = (tabId = null) => {
+    if (tabId) activeTab = tabId;
     pauseModal.classList.add('hidden');
     bagModal.classList.remove('hidden');
     bagBtn.classList.add('active');
     renderBag();
+    notifyModalState();
   };
   const closeBag = () => {
     bagModal.classList.add('hidden');
     bagBtn.classList.remove('active');
+    notifyModalState();
   };
-  const openPause = () => {
-    closeBag();
+  const openPause = (view = 'main') => {
+    bagModal.classList.add('hidden');
+    bagBtn.classList.remove('active');
     pauseModal.classList.remove('hidden');
+    setPauseView(view);
     syncState();
     syncFullscreenUI();
+    notifyModalState();
   };
-  const closePause = () => pauseModal.classList.add('hidden');
+  const closePause = () => {
+    pauseModal.classList.add('hidden');
+    notifyModalState();
+  };
 
   bagBtn.addEventListener('click', () => (bagModal.classList.contains('hidden') ? openBag() : closeBag()));
-  root.querySelector('[data-role="pause"]').addEventListener('click', openPause);
+  root.querySelector('[data-role="pause"]').addEventListener('click', () => openPause('main'));
   fsBtn.addEventListener('click', toggleFullscreen);
   bagModal.querySelector('[data-role="bag-close"]').addEventListener('click', closeBag);
   pauseModal.querySelector('[data-role="pause-close"]').addEventListener('click', closePause);
 
-  runBtn.addEventListener('click', () => {
+  runBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  runBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
     runToggled = !runToggled;
     runBtn.classList.toggle('active', runToggled);
     callbacks.onRunToggle?.(runToggled);
   });
-  root.querySelector('[data-role="attack"]').addEventListener('click', () => callbacks.onAttack?.());
+  jumpBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    callbacks.onJump?.();
+  });
+  const attackBtn = root.querySelector('[data-role="attack"]');
+  attackBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    callbacks.onAttack?.();
+  });
+  interactBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  interactBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    callbacks.onInteract?.();
+  });
 
+  // Pause buttons & live settings bindings
   pauseModal.querySelector('[data-act="resume"]').addEventListener('click', closePause);
-  pauseModal.querySelector('[data-act="bag"]').addEventListener('click', openBag);
+  pauseModal.querySelector('[data-act="open-settings"]').addEventListener('click', () => setPauseView('settings'));
+  pauseModal.querySelector('[data-act="open-controls"]').addEventListener('click', () => setPauseView('controls'));
+  pauseModal.querySelector('[data-act="open-audio"]').addEventListener('click', () => setPauseView('audio'));
+  pauseModal.querySelectorAll('[data-act="back-main"]').forEach((btn) => {
+    btn.addEventListener('click', () => setPauseView('main'));
+  });
   pauseModal.querySelector('[data-act="fullscreen"]').addEventListener('click', toggleFullscreen);
   pauseModal.querySelector('[data-act="toggle-heaven"]').addEventListener('click', () => {
     closePause();
@@ -437,6 +638,26 @@ export function createHud({ container, state, inventory, callbacks }) {
     callbacks.onOpenSelect?.();
   });
 
+  camSensInput.addEventListener('input', () => {
+    const v = parseFloat(camSensInput.value);
+    sensVal.textContent = `${v.toFixed(1)}×`;
+    callbacks.onSettingsChange?.({ camSensitivity: v });
+  });
+  invertYInput.addEventListener('change', () => {
+    callbacks.onSettingsChange?.({ invertY: invertYInput.checked });
+  });
+  audVolInput.addEventListener('input', () => {
+    const v = parseFloat(audVolInput.value);
+    volVal.textContent = `${Math.round(v * 100)}%`;
+    callbacks.onSettingsChange?.({ masterVolume: v });
+  });
+  audSfxInput.addEventListener('change', () => {
+    callbacks.onSettingsChange?.({ sfxEnabled: audSfxInput.checked });
+  });
+  audMusicInput.addEventListener('change', () => {
+    callbacks.onSettingsChange?.({ musicEnabled: audMusicInput.checked });
+  });
+
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     if (root.classList.contains('hidden')) return;
@@ -444,6 +665,8 @@ export function createHud({ container, state, inventory, callbacks }) {
       bagModal.classList.contains('hidden') ? openBag() : closeBag();
     } else if (e.code === 'KeyF') {
       callbacks.onAttack?.();
+    } else if (e.code === 'KeyE') {
+      callbacks.onInteract?.();
     } else if (e.code === 'Escape') {
       if (!bagModal.classList.contains('hidden')) closeBag();
       else if (!pauseModal.classList.contains('hidden')) closePause();
@@ -458,10 +681,29 @@ export function createHud({ container, state, inventory, callbacks }) {
   });
   syncState();
   syncFullscreenUI();
+  syncOrientationGuard();
   renderBag();
 
+  let currentInteractKey = '';
+  function setInteractPrompt(prompt) {
+    const key = prompt ? `${prompt.label}|${prompt.sub || ''}` : '';
+    if (key === currentInteractKey) return;
+    currentInteractKey = key;
+    if (!prompt) {
+      interactBtn.classList.add('hidden');
+      return;
+    }
+    interactLabelEl.textContent = prompt.label || 'Talk';
+    interactSubEl.textContent = prompt.sub || '';
+    interactBtn.classList.remove('hidden');
+  }
+
   return {
-    setVisible(v) { root.classList.toggle('hidden', !v); },
+    setVisible(v) {
+      root.classList.toggle('hidden', !v);
+      if (!v) setInteractPrompt(null);
+    },
+    setInteractPrompt,
     openBag,
     closeBag,
     openPause,
