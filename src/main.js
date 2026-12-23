@@ -130,6 +130,14 @@ function spawnPlayerHero(id) {
 // --- Inventory ---
 const inventory = createInventory({
   onUseItem(def) {
+    if (def.id === 'health_potion') {
+      masterState.restoreVitals(50, 0);
+      return true;
+    }
+    if (def.id === 'mana_potion') {
+      masterState.restoreVitals(0, 35);
+      return true;
+    }
     if (def.id === 'dawn_elixir') {
       masterState.restoreVitals(35, 15);
       return true;

@@ -51,6 +51,8 @@ export function createMasterState() {
       if (!raw) return createDefaultState();
       const parsed = JSON.parse(raw);
       const base = createDefaultState();
+      const rawBag = Array.isArray(parsed.bag) ? parsed.bag : base.bag;
+      const hasNewStarter = rawBag.some((e) => e && (e.id === 'health_potion' || e.id === 'mana_potion' || e.id === 'gold_coin'));
       return {
         ...base,
         ...parsed,
@@ -58,7 +60,7 @@ export function createMasterState() {
         holyBag: {
           crystals: { ...base.holyBag.crystals, ...((parsed.holyBag && parsed.holyBag.crystals) || {}) }
         },
-        bag: Array.isArray(parsed.bag) ? parsed.bag : base.bag
+        bag: hasNewStarter ? rawBag : base.bag
       };
     } catch {
       return createDefaultState();

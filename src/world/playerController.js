@@ -57,18 +57,28 @@ export function createPlayerController({ dom, camera, getColliders }) {
     if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
 
+    const joyLen = Math.hypot(joy.x, joy.y);
+    const hasKeyMove = keys.has('KeyW') || keys.has('ArrowUp') || keys.has('KeyS') || keys.has('ArrowDown') || keys.has('KeyA') || keys.has('ArrowLeft') || keys.has('KeyD') || keys.has('ArrowRight');
     const len = Math.hypot(ix, iz);
     if (len > 1) { ix /= len; iz /= len; }
 
-    const isRun = running || keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const moveSpd = isRun ? 9.6 : 5.4;
+    // Analog joystick threshold: slight pull = WALK, pulled to boundary (>= 0.72) = RUN!
+    const joyRun = joyLen >= 0.72;
+    const isRun = running || keys.has('ShiftLeft') || keys.has('ShiftRight') || (joyRun && !hasKeyMove) || (joyRun && hasKeyMove);
+    const walkSpd = 5.4;
+    const runSpd = 9.6;
 
     let speed = 0;
-    if (len > 0.06) {
+    if (len > 0.08) {
       const sin = Math.sin(camYaw);
       const cos = Math.cos(camYaw);
       const mx = ix * cos + iz * sin;
       const mz = -ix * sin + iz * cos;
+      const moveSpd = isRun
+        ? runSpd
+        : (joyLen > 0.08 && !hasKeyMove
+            ? walkSpd * (0.45 + 0.55 * Math.min(1, joyLen / 0.72))
+            : walkSpd);
       pos.x += mx * moveSpd * dt;
       pos.z += mz * moveSpd * dt;
 
@@ -78,7 +88,7 @@ export function createPlayerController({ dom, camera, getColliders }) {
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
       yaw += dYaw * Math.min(1, dt * 11);
-      speed = moveSpd * Math.min(1, len);
+      speed = moveSpd;
     }
 
     // Clamp inside Heaven plaza bounds & push out of fountain/pillars/citadel
