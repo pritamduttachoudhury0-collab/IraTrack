@@ -1,0 +1,116 @@
+/**
+ * ELYSIUM — Unified Persistent Game State
+ * Save key: elysium_save_v1 (supports future realms, quests, crystals & story flags).
+ */
+import { STARTER_BAG } from './inventory.js';
+
+const SAVE_KEY = 'elysium_save_v1';
+
+export function createDefaultState() {
+  return {
+    version: 1,
+    characterId: 'male',
+    characterConfirmed: false,
+    heavenState: 'beautiful', // 'beautiful' | 'destroyed'
+    level: 1,
+    hp: 100,
+    maxHp: 100,
+    mp: 50,
+    maxMp: 50,
+    objective: {
+      id: 'talk_guard',
+      text: 'Talk to the Guard',
+      done: 0,
+      total: 1
+    },
+    flags: {},
+    realms: { heaven: 'beautiful' },
+    // Architecturally separate Holy Bag for the 7 Celestial Crystals (future phases)
+    holyBag: {
+      crystals: {
+        life: false,
+        flame: false,
+        frost: false,
+        depths: false,
+        earth: false,
+        storms: false,
+        eternity: false
+      }
+    },
+    bag: STARTER_BAG.map((i) => ({ ...i }))
+  };
+}
+
+export function createMasterState() {
+  let state = loadFromStorage();
+  const listeners = new Set();
+
+  function loadFromStorage() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return createDefaultState();
+      const parsed = JSON.parse(raw);
+      const base = createDefaultState();
+      return {
+        ...base,
+        ...parsed,
+        objective: { ...base.objective, ...(parsed.objective || {}) },
+        holyBag: {
+          crystals: { ...base.holyBag.crystals, ...((parsed.holyBag && parsed.holyBag.crystals) || {}) }
+        },
+        bag: Array.isArray(parsed.bag) ? parsed.bag : base.bag
+      };
+    } catch {
+      return createDefaultState();
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors in restricted sandboxes
+    }
+    listeners.forEach((fn) => fn(state));
+  }
+
+  return {
+    get: () => state,
+    save,
+    onChange(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    setCharacter(id) {
+      state.characterId = id === 'female' ? 'female' : 'male';
+      save();
+    },
+    confirmCharacter(id) {
+      if (id) state.characterId = id === 'female' ? 'female' : 'male';
+      state.characterConfirmed = true;
+      save();
+    },
+    setHeavenState(hs) {
+      state.heavenState = hs === 'destroyed' ? 'destroyed' : 'beautiful';
+      state.realms.heaven = state.heavenState;
+      save();
+    },
+    setObjective(text, done = 0, total = 1, id = state.objective.id) {
+      state.objective = { id, text, done, total };
+      save();
+    },
+    restoreVitals(dhp, dmp) {
+      state.hp = Math.min(state.maxHp, Math.max(0, state.hp + dhp));
+      state.mp = Math.min(state.maxMp, Math.max(0, state.mp + dmp));
+      save();
+    },
+    setBag(serialized) {
+      state.bag = serialized;
+      save();
+    },
+    reset() {
+      state = createDefaultState();
+      save();
+    }
+  };
+}

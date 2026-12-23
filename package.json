@@ -1,18 +1,18 @@
 {
   "name": "3dbridge",
+  "version": "2.1.0",
   "private": true,
-  "version": "2.0.0",
+  "type": "module",
   "scripts": {
-    "dev": "vite",
-    "prebuild": "node scripts/gen-assets.mjs",
+    "dev": "vite --host 0.0.0.0 --port 4173",
     "build": "vite build",
-    "preview": "node scripts/preview.mjs",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
     "img2glb": "node scripts/img2glb.mjs"
   },
   "dependencies": {
     "three": "0.160.0"
   },
   "devDependencies": {
-    "vite": "^6.0.3"
+    "vite": "6.4.6"
   }
 }
