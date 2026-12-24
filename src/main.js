@@ -14,6 +14,7 @@ import { createGLBHero } from './world/glbHero.js';
 import { createSkyAndParticles } from './world/skyAndFx.js';
 import { buildHeaven } from './world/heavenBuilder.js';
 import { buildGrandHall } from './world/grandHallBuilder.js';
+import { buildHouseInterior, buildMarketStreet } from './world/prologueBuilder.js';
 import { buildVerdantRealm, buildInfernalRealm, buildFrozenRealm, buildAbyssalRealm, buildForgottenRealm, buildStormRealm, buildCorruptedRealm } from './world/realmBuilder.js';
 import { createPickups } from './world/pickups.js';
 import { createCombatSystem } from './world/combatSystem.js';
@@ -23,6 +24,8 @@ import { createDialogueBox } from './ui/dialogue.js';
 import { createHolyBag } from './ui/holyBag.js';
 import { createPortalSanctum } from './ui/portalSanctum.js';
 import { createVictoryOverlay } from './ui/victoryOverlay.js';
+import { createCutscene } from './ui/cutscene.js';
+import { createPrologueDirector } from './story/prologueDirector.js';
 import { createHud } from './ui/hud.js';
 
 const app = document.getElementById('app');
@@ -85,6 +88,17 @@ const audio = createAudio(masterState.get().settings);
 const skyFx = createSkyAndParticles(scene);
 const heaven = buildHeaven(scene, fx);
 const grandHall = buildGrandHall(scene, fx);
+// Lazy prologue scenes (built only on demand — zero boot overhead!)
+let houseScene = null;
+let marketScene = null;
+function ensureHouse() {
+  if (!houseScene) houseScene = buildHouseInterior(scene, fx);
+  return houseScene;
+}
+function ensureMarket() {
+  if (!marketScene) marketScene = buildMarketStreet(scene, fx);
+  return marketScene;
+}
 // --- Lazy Realm Builders (built ONLY when entering that realm — cuts boot time by ~5x!) ---
 const REALM_BUILDERS = {
   verdant: buildVerdantRealm,
@@ -188,6 +202,8 @@ const controller = createPlayerController({
   camera,
   getColliders: () => {
     if (zone === 'hall') return grandHall.colliders;
+    if (zone === 'house') return ensureHouse().colliders;
+    if (zone === 'market') return ensureMarket().colliders;
     if (REALM_BUILDERS[zone]) return ensureRealm(zone).colliders;
     return heaven.colliders;
   }
@@ -481,22 +497,59 @@ function enterZone(nextZone) {
   dialogue.close();
   holyBag.close();
   portalSanctum.close();
-  zone = (nextZone === 'hall' || REALM_BUILDERS[nextZone]) ? nextZone : 'plaza';
+  zone = (nextZone === 'hall' || nextZone === 'house' || nextZone === 'market' || REALM_BUILDERS[nextZone]) ? nextZone : 'plaza';
   const inPlaza = zone === 'plaza';
   const inHall = zone === 'hall';
+  const inHouse = zone === 'house';
+  const inMarket = zone === 'market';
   const activeRealm = REALM_BUILDERS[zone] ? ensureRealm(zone) : null;
   const activeMeta = REALM_META[zone] || null;
 
   heaven.setVisible(inPlaza);
   grandHall.setVisible(inHall);
+  if (houseScene) houseScene.setVisible(inHouse);
+  if (marketScene) marketScene.setVisible(inMarket);
   for (const id of Object.keys(REALMS_BY_ID)) REALMS_BY_ID[id].setVisible(id === zone);
   pickups.setVisible(inPlaza && masterState.get().heavenState === 'beautiful');
-  combat.setVisible(!inHall);
+  combat.setVisible(!inHall && !inHouse && !inMarket);
   victoryUi.close();
   hud.setBoss(null);
   audio.playPortal();
 
-  if (inHall) {
+  if (inHouse) {
+    const h = ensureHouse();
+    h.setVisible(true);
+    skyFx.clearCustomSky();
+    audio.setAmbientTone(220);
+    controller.setZoneClamp(h.clampPosition);
+    controller.setCameraClamp(h.clampCamera);
+    controller.setFloorHeight(null);
+    scene.fog.color.setHex(0xe8d8be);
+    scene.fog.near = 18;
+    scene.fog.far = 48;
+    hemi.color.setHex(0xfff0d2); hemi.groundColor.setHex(0x886442); hemi.intensity = 1.05;
+    sun.color.setHex(0xffe6b8); sun.intensity = 1.5;
+    renderer.toneMappingExposure = 0.96;
+    controller.teleport(h.standPos.x, h.standPos.z, Math.PI, Math.PI);
+  } else if (inMarket) {
+    const m = ensureMarket();
+    m.setVisible(true);
+    skyFx.clearCustomSky();
+    audio.setAmbientTone(196);
+    controller.setZoneClamp(m.clampPosition);
+    controller.setCameraClamp(null);
+    controller.setFloorHeight(null);
+    scene.fog.color.setHex(0xcbe6ff);
+    scene.fog.near = 42;
+    scene.fog.far = 160;
+    hemi.color.setHex(0xd6eeff); hemi.groundColor.setHex(0xb8a27c); hemi.intensity = 0.95;
+    sun.color.setHex(0xfff0d0); sun.intensity = 1.65;
+    renderer.toneMappingExposure = 0.9;
+    controller.teleport(0, 14.5, 0, 0);
+    camera.position.set(0, 2.7, 19.6);
+    masterState.setObjective('Walk Through the Market to the Waterfall', 0, 1, 'visit_market');
+    hud.showToast('The village looks bright... but listen closely to the people.', 3000);
+  } else if (inHall) {
     skyFx.clearCustomSky();
     audio.setAmbientTone(220);
     controller.setZoneClamp(grandHall.clampPosition);
@@ -586,6 +639,22 @@ function getNearbyInteractable() {
   if (mode !== 'play' || playerDead) return null;
   const p = controller.getPos();
 
+  if (zone === 'house') {
+    const h = ensureHouse();
+    if (Math.hypot(p.x - h.exitPos.x, p.z - h.exitPos.z) < 2.6) {
+      return { id: 'leave_house', label: 'Exit', sub: 'Village Market' };
+    }
+    return null;
+  }
+
+  if (zone === 'market') {
+    const m = ensureMarket();
+    for (const item of m.interactables) {
+      if (Math.hypot(p.x - item.x, p.z - item.z) < item.r) return item;
+    }
+    return null;
+  }
+
   if (zone === 'hall') {
     for (const item of grandHall.interactables) {
       if (Math.hypot(p.x - item.x, p.z - item.z) < item.r) {
@@ -623,6 +692,40 @@ function handleInteract() {
   if (dialogue.isOpen()) return;
   const target = getNearbyInteractable();
   if (!target) return;
+
+  if (target.id === 'leave_house') {
+    enterZone('market');
+    return;
+  }
+  if (target.id === 'to_plaza_fountain') {
+    masterState.setFlag('waitingForFountain', true);
+    enterZone('plaza');
+    masterState.setObjective('Walk to the Town Waterfall Fountain', 0, 1, 'to_fountain');
+    hud.showToast('Approach the center fountain...', 2800);
+    return;
+  }
+  if (target.id === 'mkt_bram') {
+    audio.playTalk();
+    dialogue.open([
+      { avatarKey: 'guard', name: 'Merchant Bram', title: 'Market Stall', text: 'What a lovely morning! Everything is fine. Everything is always fine.' },
+      { avatarKey: 'guard', name: 'Merchant Bram', title: 'Market Stall', text: '...What a lovely morning! Everything is fine. Everything is always fine.' }
+    ]);
+    return;
+  }
+  if (target.id === 'mkt_mira') {
+    audio.playTalk();
+    dialogue.open([
+      { avatarKey: 'scholar', name: 'Villager Mira', title: 'Waving at Empty Air', text: 'Oh! Hello there! Everything is fine... lovely morning, isn’t it? (She never stops waving at the blank wall.)' }
+    ]);
+    return;
+  }
+  if (target.id === 'mkt_tomas') {
+    audio.playTalk();
+    dialogue.open([
+      { avatarKey: 'guard', name: 'Villager Tomas', title: 'Smiling Frozenly', text: 'Head north to the waterfall fountain. Everything is fine. Everything is always fine...' }
+    ]);
+    return;
+  }
 
   if (target.id === 'pickup') {
     collectWorldItem(target.pickup);
@@ -707,11 +810,9 @@ function handleInteract() {
       dialogue.open([
         {
           avatarKey: 'lumina',
-          name: 'Arch-Fairy Lumina',
-          title: 'Elder of the Fairies',
-          text: totalDone >= 6
-            ? 'All six elemental crystals blaze together in harmony! Enter the Corrupted Realm to reclaim the Crystal of Eternity and defeat the Void Sovereign!'
-            : `The sky awaits its light. Reclaim the Celestial Crystals (${totalDone} / 7) through the Portal Sanctum!`,
+          name: 'Elder Lumina',
+          title: 'Elderly Keeper of Heaven',
+          text: p6Check(masterState.get()),
           choices: [
             { label: 'Open Portal Sanctum', onPick: () => portalSanctum.open() },
             { label: 'Open Holy Bag', onPick: () => holyBag.open() },
@@ -771,8 +872,8 @@ const hud = createHud({
     onAttack() {
       if (playerDead || dialogue.isOpen() || holyBag.isOpen() || portalSanctum.isOpen()) return;
       activeHero?.triggerAttack();
-      if (zone !== 'hall') {
-        const hits = combat.playerMeleeAttack(controller.getPos(), controller.getYaw(), masterState.get().atk || 18);
+  if (zone !== 'hall' && zone !== 'house' && zone !== 'market') {
+    const hits = combat.playerMeleeAttack(controller.getPos(), controller.getYaw(), masterState.get().atk || 18);
         if (hits > 0) audio.playHit();
         else audio.playAttack();
       } else {
@@ -860,6 +961,8 @@ function enterSelect() {
   selectStage.visible = true;
   heaven.setVisible(true);
   heaven.setNpcsVisible(false);
+  if (houseScene) houseScene.setVisible(false);
+  if (marketScene) marketScene.setVisible(false);
   grandHall.setVisible(false);
   for (const id of Object.keys(REALMS_BY_ID)) REALMS_BY_ID[id].setVisible(false);
   pickups.setVisible(false);
@@ -882,20 +985,69 @@ function enterSelect() {
   positionSelectCamera();
 }
 
-function enterPlay() {
+function p6Check(s) {
+  const cr = s.holyBag?.crystals || {};
+  const totalDone = ['life', 'flame', 'frost', 'depths', 'earth', 'storms', 'eternity'].filter((k) => cr[k]).length;
+  if (totalDone >= 6) {
+    return 'All six elemental crystals blaze together in harmony! Enter the Corrupted Realm to cure the Void Sovereign and reclaim the Crystal of Eternity!';
+  }
+  return `Come closer, child. What you saw at the fountain was the illusion shattering — Heaven fell long ago. Travel through the Portal Sanctum to defeat & cure the Monster Kings and reclaim all seven crystals (${totalDone} / 7)!`;
+}
+
+// --- Prologue Cutscene Overlay & Director (wake in bed -> blink -> eerie market -> fountain crimson blink -> Elder!) ---
+const cutscene = createCutscene({ container: app });
+const prologue = createPrologueDirector({
+  cutscene,
+  audio,
+  hud,
+  dialogue,
+  applyHeavenState,
+  enterZone,
+  setHeroPose: (x, y, z, rx, ry) => {
+    if (!activeHero) return;
+    activeHero.root.position.set(x, y, z);
+    activeHero.root.rotation.set(rx, ry, 0);
+  },
+  setCameraDirect: (cx, cy, cz, lx, ly, lz) => {
+    controller.setEnabled(false);
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(lx, ly, lz);
+  },
+  unlockGameplay: (x, z, yaw, camYaw) => {
+    if (activeHero) activeHero.root.rotation.x = 0;
+    controller.teleport(x, z, yaw, camYaw);
+    controller.setEnabled(true);
+  },
+  setObjective: (t, d, tot, id) => masterState.setObjective(t, d, tot, id),
+  markFlag: (k, v) => masterState.setFlag(k, v)
+});
+
+function enterPlay(skipPrologue = false) {
   mode = 'play';
-  zone = 'plaza';
   selectStage.visible = false;
-  heaven.setVisible(true);
-  heaven.setNpcsVisible(true);
-  grandHall.setVisible(false);
-  for (const id of Object.keys(REALMS_BY_ID)) REALMS_BY_ID[id].setVisible(false);
-  portalSanctum.close();
-  pickups.setVisible(masterState.get().heavenState === 'beautiful');
-  combat.setVisible(true);
   selectUi.setVisible(false);
   spawnPlayerHero(masterState.get().characterId);
   activeHero.root.visible = true;
+  portalSanctum.close();
+  victoryUi.close();
+  heaven.setNpcsVisible(true);
+
+  const flags = masterState.get().flags || {};
+  if (!skipPrologue && !flags.wokeUp) {
+    masterState.setFlag('wokeUp', true);
+    enterZone('house');
+    prologue.runWakeUpCutscene(ensureHouse());
+    return;
+  }
+
+  zone = 'plaza';
+  heaven.setVisible(true);
+  grandHall.setVisible(false);
+  if (houseScene) houseScene.setVisible(false);
+  if (marketScene) marketScene.setVisible(false);
+  for (const id of Object.keys(REALMS_BY_ID)) REALMS_BY_ID[id].setVisible(false);
+  pickups.setVisible(masterState.get().heavenState === 'beautiful');
+  combat.setVisible(true);
   controller.setZoneClamp(null);
   controller.setCameraClamp(null);
   controller.setFloorHeight(null);
@@ -941,6 +1093,8 @@ function frame(now) {
     pickups.update(dt);
   } else if (zone === 'hall') {
     grandHall.update(dt);
+  } else if (zone === 'market' && marketScene) {
+    marketScene.update(dt);
   } else if (REALMS_BY_ID[zone]) {
     REALMS_BY_ID[zone].update(dt);
   }
@@ -958,10 +1112,19 @@ function frame(now) {
     malePed.rotation.z += dt * 0.25;
     femalePed.rotation.z -= dt * 0.25;
     positionSelectCamera();
-  } else {
+  } else if (!prologue.isRunning()) {
     controller.update(dt, activeHero);
     const pausedOrModal = dialogue.isOpen() || holyBag.isOpen() || portalSanctum.isOpen() || victoryUi.isOpen() || playerDead;
-    combat.update(dt, controller.getPos(), zone !== 'hall' && !pausedOrModal);
+    combat.update(dt, controller.getPos(), zone !== 'hall' && zone !== 'house' && zone !== 'market' && !pausedOrModal);
+
+    // Trigger Town Waterfall / Fountain Blink-Horror Climax when walking up to the center fountain!
+    if (zone === 'plaza' && masterState.get().flags?.waitingForFountain && !masterState.get().flags?.fountainClimaxDone && !pausedOrModal) {
+      const pp = controller.getPos();
+      if (Math.hypot(pp.x, pp.z + 6.5) < 9.5) {
+        masterState.setFlag('waitingForFountain', false);
+        prologue.runFountainHorrorClimax();
+      }
+    }
 
     // Only touch DOM when values actually change
     const activeBoss = zone !== 'hall' ? combat.getActiveBoss() : null;
@@ -1010,6 +1173,9 @@ window.__ELYSIUM__ = {
   selectCharacter: (id) => { selectId = id; selectUi.sync(id); masterState.setCharacter(id); updatePedestalHighlight(); },
   confirmCharacter: (id) => { selectId = id; masterState.confirmCharacter(id); enterPlay(); },
   enterSelect,
+  enterPlay,
+  triggerWakeUp: () => { enterZone('house'); prologue.runWakeUpCutscene(ensureHouse()); },
+  triggerFountainClimax: () => { enterZone('plaza'); prologue.runFountainHorrorClimax(); },
   setHeavenState: (hs) => applyHeavenState(hs),
   teleport: (x, z, yaw = 0, camYaw = 0) => { controller.teleport(x, z, yaw, camYaw); controller.update(0.016, activeHero); },
   openBag: (tab) => hud.openBag(tab),
