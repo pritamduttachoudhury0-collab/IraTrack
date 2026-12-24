@@ -1,11 +1,10 @@
 /**
- * ELYSIUM — Lightweight Animated Prologue Director
- * Sequence:
- *   1. Wake Up in Bed: eyelids blink open -> hero lies flat in bed -> sits up -> rises -> exits house!
- *   2. Eerie Market: villagers wave stiffly at empty air & repeat identical unsettling phrases!
- *   3. Town Center Waterfall Blink-Horror Climax:
- *      Blink #1 (0.2s crimson flash!) -> look left/right -> look back at blazing torn sky ->
- *      Blink #2 -> FULL FALL OF HEAVEN (destroyed state!) -> Elder Lumina in the Grand Hall!
+ * ELYSIUM — Cinematic Story Director (Deliberate Pacing + Illusion Shatter SFX + Voiced Fairy Cutscene)
+ * 1. Wake-Up in Bed: calm double eyelid blink -> sit up -> face literal carved wooden cottage door.
+ * 2. Fountain Illusion-Break: slow dread -> blink -> LOUD GLASS SHATTER SFX -> smooth left/right pan
+ *    (no jerky fast snapping!) -> burning shattered sky reveal -> Grand Hall.
+ * 3. Elder Lumina Voiced Cutscene: plays 4 generated MP3 voice clips synced to crisp video captions
+ *    while sweeping smoothly around Elder Lumina and the 7 Circular Portal Rings behind her!
  */
 export function createPrologueDirector({
   cutscene,
@@ -23,6 +22,23 @@ export function createPrologueDirector({
   let running = false;
   let aborted = false;
 
+  async function lerpCamera(from, to, durationMs) {
+    const steps = Math.max(8, Math.round(durationMs / 28));
+    for (let i = 1; i <= steps && !aborted; i++) {
+      const t = i / steps;
+      const e = t * t * (3 - 2 * t);
+      setCameraDirect(
+        from.px + (to.px - from.px) * e,
+        from.py + (to.py - from.py) * e,
+        from.pz + (to.pz - from.pz) * e,
+        from.tx + (to.tx - from.tx) * e,
+        from.ty + (to.ty - from.ty) * e,
+        from.tz + (to.tz - from.tz) * e
+      );
+      await cutscene.wait(28);
+    }
+  }
+
   async function runWakeUpCutscene(house) {
     running = true;
     aborted = false;
@@ -32,26 +48,23 @@ export function createPrologueDirector({
     cutscene.showBars('Morning... something feels strangely quiet.', true, cancel);
     cutscene.setLids(1, 0);
 
-    // Put hero tucked cleanly in bed (head on pillow, boots toward foot of bed!)
     setHeroPose(house.bedPos.x, house.bedPos.y, house.bedPos.z, -Math.PI / 2 + 0.12, 0);
     setCameraDirect(-0.55, 1.85, -1.65, -2.4, 0.96, -3.55);
-    await cutscene.wait(450);
+    await cutscene.wait(500);
 
-    // Double waking blink!
     if (!aborted) {
-      cutscene.setLids(0.35, 380);
-      await cutscene.wait(420);
-      cutscene.setLids(0.95, 160);
-      await cutscene.wait(190);
-      cutscene.setLids(0, 420);
+      cutscene.setLids(0.35, 420);
+      await cutscene.wait(480);
+      cutscene.setLids(0.95, 200);
+      await cutscene.wait(240);
+      cutscene.setLids(0, 480);
       audio.playTalk();
-      await cutscene.wait(450);
+      await cutscene.wait(520);
     }
 
-    // Sit up smoothly in bed
     if (!aborted) {
       cutscene.setCaption('The light through the window feels... frozen.');
-      const steps = 16;
+      const steps = 20;
       for (let i = 1; i <= steps && !aborted; i++) {
         const t = i / steps;
         const ease = t * t * (3 - 2 * t);
@@ -63,66 +76,148 @@ export function createPrologueDirector({
           0
         );
         setCameraDirect(-0.55 + ease * 0.85, 1.85 + ease * 0.1, -1.65 + ease * 1.4, -2.4 + ease * 0.8, 1.0, -3.55 + ease * 0.6);
-        await cutscene.wait(28);
+        await cutscene.wait(30);
       }
-      await cutscene.wait(220);
+      await cutscene.wait(300);
     }
 
-    // Stand facing straight toward the glowing sunlit cottage door (z = +6.28 -> yaw = Math.PI!)
-    setHeroPose(house.standPos.x, 0, house.standPos.z, 0, Math.PI);
     cutscene.hideAll();
     hud.setVisible(true);
+    setHeroPose(house.standPos.x, 0, house.standPos.z, 0, Math.PI);
     unlockGameplay(house.standPos.x, house.standPos.z, Math.PI, Math.PI);
     setObjective('Leave the Cottage', 0, 1, 'leave_house');
-    hud.showToast('Walk straight through the sunlit door to step outside.', 2800);
+    if (!aborted) hud.showToast('Walk to the oak front door to step outside.', 2800);
     running = false;
   }
 
+  /**
+   * Slow, deliberate, spine-chilling Fountain Illusion-Break with GLASS SHATTER sound!
+   */
   async function runFountainHorrorClimax(onDone) {
     if (running) return;
     running = true;
     aborted = false;
 
     hud.setVisible(false);
-    cutscene.showBars('The waterfall sounds... wrong.', false, null);
-    setCameraDirect(0, 2.3, 4.0, 0, 3.0, -10.0);
-    await cutscene.wait(500);
+    cutscene.showBars('The waterfall... it stopped moving.', false, null);
+    setCameraDirect(0, 2.35, 5.2, 0, 2.8, -8.5);
+    await cutscene.wait(1100);
 
-    // BLINK #1 — split-second blood-crimson flash!
-    cutscene.setLids(1, 130);
-    await cutscene.wait(150);
+    // Slow blink #1 -> brief haunting glimpse of blood-red truth + shattering chime
+    cutscene.setLids(1, 220);
+    await cutscene.wait(280);
     applyHeavenState('destroyed');
-    cutscene.pulseFlash('rgba(235,28,18,0.6)', 240);
+    cutscene.pulseFlash('rgba(220,24,18,0.5)', 360);
+    audio.playIllusionShatter();
+    cutscene.setLids(0, 260);
+    await cutscene.wait(650);
+
+    // Smooth eerie slow pan LEFT (NO frantic snapping!)
+    cutscene.setCaption('...Wait. What was that sound? The sky just cracked.');
+    await lerpCamera(
+      { px: 0, py: 2.35, pz: 5.2, tx: 0, ty: 2.8, tz: -8.5 },
+      { px: 0, py: 2.35, pz: 5.2, tx: -7.5, ty: 2.8, tz: -5.5 },
+      1150
+    );
+    await cutscene.wait(420);
+
+    // Smooth eerie slow pan RIGHT across the crumbling plaza
+    await lerpCamera(
+      { px: 0, py: 2.35, pz: 5.2, tx: -7.5, ty: 2.8, tz: -5.5 },
+      { px: 0, py: 2.35, pz: 5.2, tx: 7.5, ty: 2.8, tz: -5.5 },
+      1400
+    );
+    await cutscene.wait(420);
+
+    // Slow dramatic sweep upward to the blazing torn sky & fountain
+    cutscene.setCaption('The illusion is gone. This is what Heaven really looks like.');
     audio.playFall();
-    cutscene.setLids(0, 140);
-    await cutscene.wait(210);
+    cutscene.pulseFlash('rgba(255,62,28,0.6)', 480);
+    await lerpCamera(
+      { px: 0, py: 2.35, pz: 5.2, tx: 7.5, ty: 2.8, tz: -5.5 },
+      { px: 0, py: 2.8, pz: 5.8, tx: 0, ty: 4.8, tz: -13.5 },
+      1450
+    );
+    await cutscene.wait(950);
 
-    // Snap back to "normal" — did you imagine it?
-    applyHeavenState('beautiful');
-    cutscene.setCaption('...Wait. Did everything just turn red?!');
-    // Look Left
-    setCameraDirect(0, 2.3, 4.0, -10.5, 2.6, -4.0);
-    await cutscene.wait(480);
-    // Look Right
-    setCameraDirect(0, 2.3, 4.0, 10.5, 2.6, -4.0);
-    await cutscene.wait(480);
-
-    // Look back at fountain — SKY TEARS OPEN & FOUNTAIN BLAZES!
-    cutscene.setCaption('LOOK AT THE SKY—!!');
-    applyHeavenState('destroyed');
-    setCameraDirect(0, 2.6, 4.5, 0, 4.6, -14.0);
-    cutscene.pulseFlash('rgba(255,68,24,0.72)', 300);
-    await cutscene.wait(520);
-
-    // BLINK #2 — Everything is permanently Destroyed!
-    await cutscene.blink(150, 110, 260);
+    // Calm final blink
+    await cutscene.blink(240, 180, 380);
     markFlag('heavenFallen', true);
     markFlag('fountainClimaxDone', true);
     cutscene.hideAll();
     hud.setVisible(true);
-    unlockGameplay(0, 3.5, 0, 0);
-    setObjective('Enter Grand Hall — Meet the Elder Woman', 0, 1, 'enter_hall');
-    hud.showToast('⚠ The sky has shattered! Enter the Grand Hall to find the Elder Woman!', 4000);
+    unlockGameplay(0, 4.2, 0, 0);
+    setObjective('Enter Grand Hall — Meet Elder Lumina', 0, 1, 'enter_hall');
+    hud.showToast('⚠ Heaven’s illusion shattered! Enter the Grand Hall.', 4200);
+    running = false;
+    onDone?.();
+  }
+
+  /**
+   * Full Voiced Elder Lumina Story Cutscene with video-style captions & sweeping camera framing
+   * her graceful sculpted fairy figure AND the 7 Circular Portal Rings behind her!
+   */
+  async function runLuminaStoryCutscene(onDone) {
+    if (running) return;
+    running = true;
+    aborted = false;
+    const cancel = () => { aborted = true; audio.stopVoice(); };
+
+    const beats = [
+      {
+        audioUrl: './audio/lumina_01.mp3',
+        text: 'Elder Lumina: “Come closer, child. What you witnessed at the fountain was no dream… the illusion has finally shattered.”',
+        from: { px: 0, py: 2.5, pz: -3.2, tx: 0, ty: 2.5, tz: -11.8 },
+        to: { px: -1.6, py: 2.75, pz: -5.2, tx: 0, ty: 2.75, tz: -11.8 },
+        fallbackMs: 7400
+      },
+      {
+        audioUrl: './audio/lumina_02.mp3',
+        text: 'Elder Lumina: “Long ago, a shadow broke the Great Seal and Heaven fell into ruin. We wove a morning spell to keep our people calm… until today.”',
+        from: { px: -1.6, py: 2.75, pz: -5.2, tx: 0, ty: 2.75, tz: -11.8 },
+        to: { px: 2.2, py: 2.9, pz: -5.0, tx: 0, ty: 2.7, tz: -11.8 },
+        fallbackMs: 7600
+      },
+      {
+        audioUrl: './audio/lumina_03.mp3',
+        text: 'Elder Lumina: “Behind me stand the Seven Rings of Eternity. Each circular gate opens directly to a corrupted realm.”',
+        from: { px: 2.2, py: 2.9, pz: -5.0, tx: 0, ty: 2.7, tz: -11.8 },
+        to: { px: 0, py: 4.1, pz: -0.5, tx: 0, ty: 2.8, tz: -15.5 },
+        fallbackMs: 7600
+      },
+      {
+        audioUrl: './audio/lumina_04.mp3',
+        text: 'Elder Lumina: “Step through any ring when you are ready, brave one. Wield your sword, free the kings, and restore the dawn.”',
+        from: { px: 0, py: 4.1, pz: -0.5, tx: 0, ty: 2.8, tz: -15.5 },
+        to: { px: 0, py: 2.85, pz: -4.8, tx: 0, ty: 2.55, tz: -11.8 },
+        fallbackMs: 7200
+      }
+    ];
+
+    hud.setVisible(false);
+    cutscene.showBars('', true, cancel);
+
+    for (const b of beats) {
+      if (aborted) break;
+      cutscene.setCaption(b.text);
+      let clipDone = false;
+      const a = audio.playVoiceClip(b.audioUrl, () => { clipDone = true; });
+      const camPromise = lerpCamera(b.from, b.to, 3600);
+      const start = Date.now();
+      while (!aborted && !clipDone && Date.now() - start < b.fallbackMs) {
+        await cutscene.wait(120);
+      }
+      await camPromise;
+      if (a && !aborted) await cutscene.wait(280);
+    }
+
+    audio.stopVoice();
+    markFlag('luminaIntroDone', true);
+    cutscene.hideAll();
+    hud.setVisible(true);
+    unlockGameplay(0, -5.5, 0, 0);
+    setObjective('Walk Through Any of the 7 Portal Rings', 0, 7, 'reclaim_realms');
+    hud.showToast('Walk straight through any glowing Ring behind Lumina to enter a realm!', 4200);
     running = false;
     onDone?.();
   }
@@ -130,6 +225,7 @@ export function createPrologueDirector({
   return {
     runWakeUpCutscene,
     runFountainHorrorClimax,
+    runLuminaStoryCutscene,
     isRunning: () => running
   };
 }

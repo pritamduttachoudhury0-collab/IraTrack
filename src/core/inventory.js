@@ -8,6 +8,14 @@ export const BAG_CAPACITY = 12;
 
 // Rich painted fantasy SVG icons matching the mockup
 export const ITEM_ICONS = Object.freeze({
+  shield_verdant: `<svg viewBox="0 0 64 64" fill="none">
+    <path d="M32 6L52 14v18c0 14-9 22-20 26C21 54 12 46 12 32V14L32 6z" fill="#3a2414" stroke="#f0c858" stroke-width="3"/>
+    <path d="M32 10L47 16v15c0 11-7 18-15 22-8-4-15-11-15-22V16l15-6z" fill="#523620" stroke="#3ae882" stroke-width="1.8"/>
+    <path d="M32 14v36M19 28l13 4 13-4" stroke="#5cf598" stroke-width="1.8" opacity="0.7"/>
+    <polygon points="32,20 39,30 32,42 25,30" fill="#2ee87c" stroke="#d8ffe6" stroke-width="1.5"/>
+    <circle cx="22" cy="18" r="3" fill="#4cf596"/><circle cx="42" cy="18" r="3" fill="#4cf596"/>
+  </svg>`,
+
   bag: `<svg viewBox="0 0 64 64" fill="none">
     <path d="M22 18c0-6 4.5-10 10-10s10 4 10 10" stroke="#7d4a22" stroke-width="5" stroke-linecap="round"/>
     <path d="M16 24c0-4 3-7 7-7h18c4 0 7 3 7 7l3 27c.5 4-2.5 7-6.5 7h-25c-4 0-7-3-6.5-7l3-27z" fill="url(#bagBody)" stroke="#4c2c12" stroke-width="3"/>
@@ -202,6 +210,28 @@ export const ITEM_CATALOG = Object.freeze({
     stackable: false,
     usable: false,
     description: 'An ancient miniature celestial compass discovered beside the Fountain of Heaven.'
+  }),
+  aegis_verdant: Object.freeze({
+    id: 'aegis_verdant',
+    name: 'Aegis of the Verdant Guardian',
+    category: 'Artefact',
+    tab: 'artefacts',
+    icon: 'shield_verdant',
+    color: '#52f096',
+    stackable: false,
+    usable: false,
+    description: 'Enchanted ancient wooden shield set with three living emeralds. Permanently unlocks Verdant Dash (straight shield rush, 3× sword damage, piercing spikes).'
+  }),
+  verdant_journal: Object.freeze({
+    id: 'verdant_journal',
+    name: 'Verdant Kingdom Journal',
+    category: 'Quest Item',
+    tab: 'quest',
+    icon: 'scroll',
+    color: '#a8f0b8',
+    stackable: false,
+    usable: false,
+    description: 'A tattered chronicle describing how the seven kings united beneath Heavenly Light before the shadow fell.'
   })
 });
 

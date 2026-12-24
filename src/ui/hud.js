@@ -25,6 +25,7 @@ const ICON_HOLY = `<svg viewBox="0 0 24 24" fill="none" stroke="#ffe68c" stroke-
 const ICON_SKILL1 = `<svg viewBox="0 0 24 24" fill="none" stroke="#9cf2ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18C8 10 14 6 20 5"/><path d="M6 20C10 14 15 10 21 9" opacity="0.65"/><circle cx="19" cy="6" r="1.5" fill="#fff"/></svg>`;
 const ICON_SKILL2 = `<svg viewBox="0 0 24 24" fill="none" stroke="#ffe484" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="rgba(255,230,130,0.45)"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>`;
 const ICON_PORTAL = `<svg viewBox="0 0 24 24" fill="none" stroke="#9cf2ff" stroke-width="2.2"><ellipse cx="12" cy="12" rx="7" ry="9"/><ellipse cx="12" cy="12" rx="3.4" ry="5" stroke="#ffe68c" stroke-width="1.8"/></svg>`;
+const ICON_DASH = `<svg viewBox="0 0 24 24" fill="none" stroke="#62ff9e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" fill="rgba(52,240,136,0.28)"/><path d="M12 7l2.5 4.5L12 16l-2.5-4.5L12 7z" fill="#d8ffe6"/></svg>`;
 
 const TABS = [
   { id: 'bag', label: 'Bag', icon: ITEM_ICONS.bag },
@@ -107,6 +108,10 @@ export function createHud({ container, state, inventory, callbacks }) {
       </button>
       <button class="hud-act run" data-role="run" type="button" title="Run / Sprint">
         ${ICON_RUN}
+      </button>
+      <button class="hud-act dash hidden" data-role="dash" type="button" title="Verdant Dash (Q)">
+        ${ICON_DASH}
+        <em class="cd-txt" data-role="cd-dash"></em>
       </button>
       <button class="hud-act skill1" data-role="skill1" type="button" title="Starlight Slash (1 · 12 MP)">
         ${ICON_SKILL1}
@@ -269,6 +274,8 @@ export function createHud({ container, state, inventory, callbacks }) {
   const holyBtn = root.querySelector('[data-role="holy"]');
   const portalBtn = root.querySelector('[data-role="portal"]');
   const runBtn = root.querySelector('[data-role="run"]');
+  const dashBtn = root.querySelector('[data-role="dash"]');
+  const cdDashEl = root.querySelector('[data-role="cd-dash"]');
   const skill1Btn = root.querySelector('[data-role="skill1"]');
   const skill2Btn = root.querySelector('[data-role="skill2"]');
   const cd1El = root.querySelector('[data-role="cd1"]');
@@ -747,6 +754,10 @@ export function createHud({ container, state, inventory, callbacks }) {
     callbacks.onSettingsChange?.({ musicEnabled: audMusicInput.checked });
   });
 
+  dashBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    callbacks.onDash?.();
+  });
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     if (root.classList.contains('hidden')) return;
@@ -754,6 +765,8 @@ export function createHud({ container, state, inventory, callbacks }) {
       bagModal.classList.contains('hidden') ? openBag() : closeBag();
     } else if (e.code === 'KeyF') {
       callbacks.onAttack?.();
+    } else if (e.code === 'KeyQ') {
+      callbacks.onDash?.();
     } else if (e.code === 'KeyE') {
       callbacks.onInteract?.();
     } else if (e.code === 'Digit1') {
@@ -838,6 +851,11 @@ export function createHud({ container, state, inventory, callbacks }) {
     cd1El.textContent = c1 > 0 ? c1.toFixed(1) : '';
     cd2El.textContent = c2 > 0 ? c2.toFixed(1) : '';
   }
+  function setDashState(unlocked, cd = 0) {
+    dashBtn.classList.toggle('hidden', !unlocked);
+    dashBtn.classList.toggle('cooling', cd > 0);
+    cdDashEl.textContent = cd > 0 ? cd.toFixed(1) : '';
+  }
   function showDeath() {
     closeBag();
     closePause();
@@ -853,6 +871,7 @@ export function createHud({ container, state, inventory, callbacks }) {
     setInteractPrompt,
     setBoss,
     setSkillCooldowns,
+    setDashState,
     triggerHurtFlash,
     triggerFallFlash,
     showDeath,

@@ -15,6 +15,7 @@ import { createSkyAndParticles } from './world/skyAndFx.js';
 import { buildHeaven } from './world/heavenBuilder.js';
 import { buildGrandHall } from './world/grandHallBuilder.js';
 import { buildHouseInterior, buildMarketStreet } from './world/prologueBuilder.js';
+import { buildVerdantOpenWorld } from './world/verdant/verdantWorld.js';
 import { buildVerdantRealm, buildInfernalRealm, buildFrozenRealm, buildAbyssalRealm, buildForgottenRealm, buildStormRealm, buildCorruptedRealm } from './world/realmBuilder.js';
 import { createPickups } from './world/pickups.js';
 import { createCombatSystem } from './world/combatSystem.js';
@@ -124,6 +125,135 @@ const REALM_META = {
   storm: { crystalKey: 'storms', crystalName: 'Crystal of Storms', bossName: 'Tempest Lord', lootItem: 'dawn_elixir', minimapState: 'destroyed', ruinedSky: true, ambientHz: 185.0, sky: { zenith: 0x120826, mid: 0x3f1e78, horiz: 0xa46eff, cloud: 0x2e1854, moteColor: 0xd8a8ff, moteSize: 0.32 } },
   corrupted: { crystalKey: 'eternity', crystalName: 'Crystal of Eternity', bossName: 'Void Sovereign', lootItem: 'dawn_elixir', minimapState: 'destroyed', ruinedSky: true, ambientHz: 130.8, sky: { zenith: 0x080414, mid: 0x2b124a, horiz: 0xc8a464, cloud: 0x1e0e38, moteColor: 0xfff3ba, moteSize: 0.34 } }
 };
+let verdantWorld = null;
+function ensureVerdant() {
+  if (!verdantWorld) verdantWorld = buildVerdantOpenWorld(scene, fx);
+  return verdantWorld;
+}
+
+// --- VERDANT DASH STATE (100% Locked Straight Trajectory, 3D Damage, Afterimages!) ---
+let dashCd = 0;
+let dashActiveTimer = 0;
+let dashDirX = 0;
+let dashDirZ = -1;
+const dashHitIds = new Set();
+const dashAfterimages = [];
+const dashGhostGeo = new THREE.CapsuleGeometry(0.32, 0.9, 6, 8);
+const dashWaveGeo = new THREE.RingGeometry(0.4, 2.2, 24);
+const dashWaves = [];
+let afterimageAccum = 0;
+let lastVerdantRegion = '';
+const openedVerdantChests = new Set();
+
+function spawnAfterimage(pos, yaw) {
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x3eff98, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const m = new THREE.Mesh(dashGhostGeo, mat);
+  m.position.set(pos.x, pos.y + 0.85, pos.z);
+  m.rotation.y = yaw;
+  scene.add(m);
+  dashAfterimages.push({ mesh: m, mat, life: 0.34, maxLife: 0.34 });
+}
+
+function spawnDashShockwave(x, z) {
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x52ff9e, transparent: true, opacity: 0.9, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const w = new THREE.Mesh(dashWaveGeo, mat);
+  w.rotation.x = -Math.PI / 2;
+  w.position.set(x, 0.28, z);
+  w.scale.setScalar(0.3);
+  scene.add(w);
+  dashWaves.push({ mesh: w, mat, life: 0.32, maxLife: 0.32 });
+}
+
+function awakenVerdantShield() {
+  const flags = masterState.get().flags || {};
+  if (flags.aegisUnlocked) return;
+  masterState.setFlag('aegisUnlocked', true);
+  inventory.addItem('aegis_verdant', 1);
+  ensureVerdant().hideAltarShield();
+  activeHero?.setShieldEquipped?.(true);
+  audio.playCrystal();
+  spawnDashShockwave(controller.getPos().x, controller.getPos().z);
+  dialogue.open([
+    {
+      avatarKey: 'lumina',
+      name: 'Aegis of the Verdant Guardian',
+      title: 'Ancient Shield Awakened!',
+      text: 'The living emeralds ignite! The shield binds itself to your back and grants you VERDANT DASH — a locked straight-line rush piercing enemies for 3× sword damage! Tap the green Shield button (or press Q) anytime!'
+    }
+  ]);
+  masterState.setObjective('Explore Crystal Waterfalls & Reach the Royal Castle', 0, 1, 'find_castle');
+  hud.showToast('✦ NEW ABILITY UNLOCKED: VERDANT DASH (Q / Shield Button)!', 4200);
+}
+
+function triggerVerdantDash() {
+  if (mode !== 'play' || playerDead || dialogue.isOpen() || holyBag.isOpen() || portalSanctum.isOpen()) return;
+  if (!masterState.get().flags?.aegisUnlocked) {
+    hud.showToast('Find the Aegis in the Ancient Grove first!', 2200);
+    return;
+  }
+  if (dashCd > 0 || dashActiveTimer > 0) return;
+  const yaw = controller.getYaw();
+  // Lock exact straight direction vector at activation — ZERO mid-dash steering or auto-aim!
+  dashDirX = -Math.sin(yaw);
+  dashDirZ = -Math.cos(yaw);
+  dashActiveTimer = 0.42;
+  dashCd = 2.6;
+  dashHitIds.clear();
+  afterimageAccum = 0;
+  activeHero?.triggerDashAnim?.();
+  audio.playSkill();
+  spawnDashShockwave(controller.getPos().x, controller.getPos().z);
+}
+
+function damageVerdantEnemy(e, dmg, sourcePos) {
+  if (e.dead || (zone === 'verdant' && ensureVerdant().isBossDefeated())) return;
+  e.hp = Math.max(0, e.hp - dmg);
+  e.rig.setHpRatio(e.hp / e.maxHp);
+  combat.spawnFloatText(e.rig.root.position, `-${dmg}`, dmg >= 40 ? '#52ff9e' : '#ffe884', dmg >= 40);
+  audio.playHit();
+  if (e.isBoss) {
+    const st = e.hp / e.maxHp <= 0.34 ? 3 : e.hp / e.maxHp <= 0.67 ? 2 : 1;
+    if (st !== e.stage) {
+      e.stage = st;
+      hud.showToast(st === 2 ? '⚠ Beast King Stage 2 — The Corruption Rises!' : '⚠ Beast King Stage 3 — Final Stand!', 3200);
+    }
+    hud.setBoss({ name: `${e.name} (Stage ${e.stage})`, hp: e.hp, maxHp: e.maxHp });
+  }
+  if (e.hp <= 0) {
+    e.dead = true;
+    const { leveledUp, level } = masterState.addXp(e.xp);
+    inventory.addItem('gold_coin', e.isBoss ? 220 : 28);
+    if (e.isBoss) {
+      e.rig.purifyBoss();
+      hud.setBoss(null);
+      audio.playVictory();
+      ensureVerdant().unlockCrystalOfLife();
+      masterState.setObjective('Claim the Crystal of Life', 0, 1, 'claim_life');
+      dialogue.open([
+        {
+          avatarKey: 'lumina',
+          name: 'The Ancient Beast King',
+          title: 'Purified Guardian',
+          text: 'At last… the darkness recedes. Forgive me, traveler. The forest is quiet now. Claim the Crystal of Life behind my throne, and bring back the dawn of Elysium.'
+        }
+      ]);
+    } else {
+      e.rig.root.visible = false;
+      hud.showToast(`Defeated ${e.name}! (+${e.xp} XP${leveledUp ? ` · Lv.${level}!` : ''})`, 2000);
+    }
+  } else if (sourcePos) {
+    const dx = e.x - sourcePos.x;
+    const dz = e.z - sourcePos.z;
+    const d = Math.hypot(dx, dz) || 1;
+    e.x += (dx / d) * (e.isBoss ? 0.25 : 0.75);
+    e.z += (dz / d) * (e.isBoss ? 0.25 : 0.75);
+  }
+}
+
 const ALL_REALM_IDS = Object.keys(REALM_BUILDERS);
 const pickups = createPickups(scene, masterState.get().collected);
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true, passive: true });
@@ -204,6 +334,7 @@ const controller = createPlayerController({
     if (zone === 'hall') return grandHall.colliders;
     if (zone === 'house') return ensureHouse().colliders;
     if (zone === 'market') return ensureMarket().colliders;
+    if (zone === 'verdant') return ensureVerdant().colliders;
     if (REALM_BUILDERS[zone]) return ensureRealm(zone).colliders;
     return heaven.colliders;
   }
@@ -502,16 +633,19 @@ function enterZone(nextZone) {
   const inHall = zone === 'hall';
   const inHouse = zone === 'house';
   const inMarket = zone === 'market';
-  const activeRealm = REALM_BUILDERS[zone] ? ensureRealm(zone) : null;
+  const inVerdant = zone === 'verdant';
+  const activeRealm = (!inVerdant && REALM_BUILDERS[zone]) ? ensureRealm(zone) : null;
   const activeMeta = REALM_META[zone] || null;
 
   heaven.setVisible(inPlaza);
   grandHall.setVisible(inHall);
   if (houseScene) houseScene.setVisible(inHouse);
   if (marketScene) marketScene.setVisible(inMarket);
-  for (const id of Object.keys(REALMS_BY_ID)) REALMS_BY_ID[id].setVisible(id === zone);
+  if (verdantWorld) verdantWorld.setVisible(inVerdant);
+  for (const id of Object.keys(REALMS_BY_ID)) REALMS_BY_ID[id].setVisible(id === zone && !inVerdant);
   pickups.setVisible(inPlaza && masterState.get().heavenState === 'beautiful');
-  combat.setVisible(!inHall && !inHouse && !inMarket);
+  combat.setVisible(!inHall && !inHouse && !inMarket && !inVerdant);
+  if (masterState.get().flags?.aegisUnlocked) activeHero?.setShieldEquipped?.(true);
   victoryUi.close();
   hud.setBoss(null);
   audio.playPortal();
@@ -545,8 +679,9 @@ function enterZone(nextZone) {
     hemi.color.setHex(0xd6eeff); hemi.groundColor.setHex(0xb8a27c); hemi.intensity = 0.95;
     sun.color.setHex(0xfff0d0); sun.intensity = 1.65;
     renderer.toneMappingExposure = 0.9;
+    // Camera stands SOUTH (+Z, camYaw = 0) looking STRAIGHT NORTH (-Z) up the market street toward the stone waterfall arch!
     controller.teleport(0, 14.5, 0, 0);
-    camera.position.set(0, 2.7, 19.6);
+    camera.position.set(0, 3.1, 20.8);
     masterState.setObjective('Walk Through the Market to the Waterfall', 0, 1, 'visit_market');
     hud.showToast('The village looks bright... but listen closely to the people.', 3000);
   } else if (inHall) {
@@ -564,6 +699,25 @@ function enterZone(nextZone) {
       masterState.setObjective('Speak with Arch-Fairy Lumina', 0, 1, 'talk_lumina');
     }
     hud.showToast('Entered Citadel Grand Hall', 2200);
+  } else if (inVerdant) {
+    const v = ensureVerdant();
+    v.setVisible(true);
+    skyFx.setCustomSky(REALM_META.verdant.sky);
+    audio.setAmbientTone(220);
+    controller.setZoneClamp(v.clampPosition);
+    controller.setCameraClamp(null);
+    controller.setFloorHeight(null);
+    scene.fog.color.setHex(0x66b078);
+    scene.fog.near = 28;
+    scene.fog.far = 112;
+    hemi.color.setHex(0xd2ffe0); hemi.groundColor.setHex(0x285832); hemi.intensity = 1.0;
+    sun.color.setHex(0xfff4d4); sun.intensity = 1.65;
+    renderer.toneMappingExposure = 0.92;
+    controller.teleport(v.spawnPos.x, v.spawnPos.z, 0, 0);
+    camera.position.set(0, 3.1, v.spawnPos.z + 5.0);
+    lastVerdantRegion = 'The Forgotten Gateway';
+    masterState.setObjective('Find the Verdant Kingdom', 0, 1, 'find_verdant');
+    hud.showToast('Entered THE VERDANT KINGDOM — Follow the glowing stone road north!', 3800);
   } else if (activeRealm) {
     const sc = activeRealm.skyConfig;
     skyFx.setCustomSky(activeMeta.sky);
@@ -664,6 +818,17 @@ function getNearbyInteractable() {
     return null;
   }
 
+  if (zone === 'verdant') {
+    const v = ensureVerdant();
+    for (const item of v.interactables) {
+      if (item.id === 'aegis_altar' && masterState.get().flags?.aegisUnlocked) continue;
+      if (item.id === 'life_crystal_altar' && (!v.isBossDefeated() || masterState.get().holyBag?.crystals?.life)) continue;
+      if (item.id.startsWith('chest_') && openedVerdantChests.has(item.id)) continue;
+      if (Math.hypot(p.x - item.x, p.z - item.z) < item.r) return item;
+    }
+    return null;
+  }
+
   if (REALMS_BY_ID[zone]) {
     const realm = REALMS_BY_ID[zone];
     if (Math.hypot(p.x - realm.returnGatePos.x, p.z - realm.returnGatePos.z) < 4.2) {
@@ -704,6 +869,85 @@ function handleInteract() {
     hud.showToast('Approach the center fountain...', 2800);
     return;
   }
+  if (target.id === 'verdant_return') {
+    enterZone('hall');
+    return;
+  }
+  if (target.id === 'verdant_sign') {
+    audio.playTalk();
+    dialogue.open([
+      { avatarKey: 'scholar', name: 'Ancient Signboard', title: 'The Forgotten Gateway', text: 'THE VERDANT KINGDOM — FOLLOW THE PATH TO THE ROYAL SANCTUARY. Where life once flourished, corruption now reigns. The Beast King guards what remains of the Eternal Light.' }
+    ]);
+    return;
+  }
+  if (target.id === 'village_fountain') {
+    audio.playTalk();
+    dialogue.open([
+      { avatarKey: 'scholar', name: 'Village Fountain Inscription', title: 'Forgotten Village', text: '“The King’s guardians have turned against their own people.”' }
+    ]);
+    masterState.setObjective('Find the Ancient Grove', 0, 1, 'find_grove');
+    return;
+  }
+  if (target.id === 'village_stall') {
+    audio.playPickup();
+    inventory.addItem('gold_coin', 40);
+    hud.showToast('Found 40 Gold inside the abandoned stall!', 2400);
+    return;
+  }
+  if (target.id === 'village_journal') {
+    audio.playPickup();
+    inventory.addItem('verdant_journal', 1);
+    dialogue.open([
+      { avatarKey: 'scholar', name: 'Kingdom Journal', title: 'Before the Fall', text: '“Long ago, the Beast King walked peacefully among the villagers. When Heavenly Light vanished, roots erupted from his armor and his noble eyes burned emerald…”' }
+    ]);
+    return;
+  }
+  if (target.id === 'aegis_altar') {
+    awakenVerdantShield();
+    return;
+  }
+  if (target.id === 'seven_kings_mural') {
+    audio.playTalk();
+    dialogue.open([
+      { avatarKey: 'scholar', name: 'Mural of the Seven Kings', title: 'The Rootlands (Underground)', text: 'Depicts all seven noble rulers standing side by side holding their glowing Celestial Crystals — Life, Flame, Frost, Depths, Earth, Storms, and Eternity.' }
+    ]);
+    return;
+  }
+  if (target.id === 'kingdom_records') {
+    audio.playTalk();
+    dialogue.open([
+      { avatarKey: 'scholar', name: 'Ancient Library Records', title: "Beast King's Kingdom", text: '“Only purifying the Crystal of Life behind the throne can quiet the forest. Step carefully into the Castle courtyard ahead.”' }
+    ]);
+    return;
+  }
+  if (target.id.startsWith('chest_')) {
+    openedVerdantChests.add(target.id);
+    if (target.mesh) target.mesh.rotation.x = -0.9;
+    inventory.addItem('gold_coin', target.reward?.gold || 50);
+    inventory.addItem('health_potion', target.reward?.potion || 2);
+    audio.playPickup();
+    hud.showToast(`Opened ${target.sub}! (+${target.reward?.gold || 50} Gold, +${target.reward?.potion || 2} Potions)`, 3200);
+    return;
+  }
+  if (target.id === 'life_crystal_altar') {
+    audio.playCrystal();
+    masterState.setHolyCrystal('life', true);
+    hud.showToast('✦ RECLAIMED: CRYSTAL OF LIFE (Verdant Realm Cleared)!', 4600);
+    dialogue.open([
+      {
+        avatarKey: 'lumina',
+        name: 'Crystal of Life',
+        title: 'Celestial Crystal Reclaimed!',
+        text: 'The forest breathes softly in relief. Return through Heaven’s portal ring to enter the next Realm and restore the dawn!',
+        choices: [
+          { label: 'Return to Grand Hall', onPick: () => enterZone('hall') },
+          { label: 'Open Holy Bag', onPick: () => holyBag.open() }
+        ]
+      }
+    ]);
+    return;
+  }
+
   if (target.id === 'mkt_bram') {
     audio.playTalk();
     dialogue.open([
@@ -716,6 +960,13 @@ function handleInteract() {
     audio.playTalk();
     dialogue.open([
       { avatarKey: 'scholar', name: 'Villager Mira', title: 'Waving at Empty Air', text: 'Oh! Hello there! Everything is fine... lovely morning, isn’t it? (She never stops waving at the blank wall.)' }
+    ]);
+    return;
+  }
+  if (target.id === 'mkt_nora') {
+    audio.playTalk();
+    dialogue.open([
+      { avatarKey: 'scholar', name: 'Apothecary Nora', title: 'Potion Stall', text: 'Blue elixir for sleep, crimson for courage... Everything is fine. Everything is always fine.' }
     ]);
     return;
   }
@@ -805,21 +1056,23 @@ function handleInteract() {
         }
       ]);
     } else if (flags.heavenFallen) {
-      const cr = masterState.get().holyBag?.crystals || {};
-      const totalDone = ['life', 'flame', 'frost', 'depths', 'earth', 'storms', 'eternity'].filter((k) => cr[k]).length;
-      dialogue.open([
-        {
-          avatarKey: 'lumina',
-          name: 'Elder Lumina',
-          title: 'Elderly Keeper of Heaven',
-          text: p6Check(masterState.get()),
-          choices: [
-            { label: 'Open Portal Sanctum', onPick: () => portalSanctum.open() },
-            { label: 'Open Holy Bag', onPick: () => holyBag.open() },
-            { label: 'Stay here', onPick: () => {} }
-          ]
-        }
-      ]);
+      if (!flags.luminaIntroDone) {
+        prologue.runLuminaStoryCutscene();
+      } else {
+        dialogue.open([
+          {
+            avatarKey: 'lumina',
+            name: 'Elder Lumina',
+            title: 'Elderly Keeper of Heaven',
+            text: p6Check(masterState.get()),
+            choices: [
+              { label: 'Hear Her Story Again', onPick: () => prologue.runLuminaStoryCutscene() },
+              { label: 'Open Portal Sanctum', onPick: () => portalSanctum.open() },
+              { label: 'Open Holy Bag', onPick: () => holyBag.open() }
+            ]
+          }
+        ]);
+      }
     } else if (flags.trialCleared) {
       dialogue.open([
         {
@@ -869,11 +1122,28 @@ const hud = createHud({
     onJoystick: (x, y) => controller.setJoystick(x, y),
     onRunToggle: (v) => controller.setRunning(v),
     onJump: () => { if (controller.jump()) audio.playJump(); },
+    onDash: triggerVerdantDash,
     onAttack() {
       if (playerDead || dialogue.isOpen() || holyBag.isOpen() || portalSanctum.isOpen()) return;
       activeHero?.triggerAttack();
-  if (zone !== 'hall' && zone !== 'house' && zone !== 'market') {
-    const hits = combat.playerMeleeAttack(controller.getPos(), controller.getYaw(), masterState.get().atk || 18);
+      const dmg = masterState.get().atk || 18;
+      if (zone === 'verdant') {
+        const pp = controller.getPos();
+        const yaw = controller.getYaw();
+        const fxX = -Math.sin(yaw), fxZ = -Math.cos(yaw);
+        let hitCount = 0;
+        for (const e of ensureVerdant().enemies) {
+          if (e.dead) continue;
+          const dx = e.x - pp.x, dz = e.z - pp.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 3.6 + e.rig.radius && ((dx * fxX + dz * fxZ) / (d || 1) > -0.15 || d < 2.2)) {
+            damageVerdantEnemy(e, dmg, pp);
+            hitCount++;
+          }
+        }
+        if (hitCount === 0) audio.playAttack();
+      } else if (zone !== 'hall' && zone !== 'house' && zone !== 'market') {
+        const hits = combat.playerMeleeAttack(controller.getPos(), controller.getYaw(), dmg);
         if (hits > 0) audio.playHit();
         else audio.playAttack();
       } else {
@@ -1101,6 +1371,26 @@ function frame(now) {
   if (hurtInvuln > 0) hurtInvuln -= dt;
   if (skillCd1 > 0) skillCd1 = Math.max(0, skillCd1 - dt);
   if (skillCd2 > 0) skillCd2 = Math.max(0, skillCd2 - dt);
+  if (dashCd > 0) dashCd = Math.max(0, dashCd - dt);
+  hud.setDashState(Boolean(masterState.get().flags?.aegisUnlocked), dashCd);
+
+  // Update Verdant Dash ghost afterimages & emerald impact shockwave rings
+  for (let i = dashAfterimages.length - 1; i >= 0; i--) {
+    const a = dashAfterimages[i];
+    a.life -= dt;
+    if (a.life <= 0) { scene.remove(a.mesh); a.mat.dispose(); dashAfterimages.splice(i, 1); }
+    else a.mat.opacity = (a.life / a.maxLife) * 0.44;
+  }
+  for (let i = dashWaves.length - 1; i >= 0; i--) {
+    const w = dashWaves[i];
+    w.life -= dt;
+    if (w.life <= 0) { scene.remove(w.mesh); w.mat.dispose(); dashWaves.splice(i, 1); }
+    else {
+      const p = 1 - w.life / w.maxLife;
+      w.mesh.scale.setScalar(0.3 + p * 2.4);
+      w.mat.opacity = (1 - p) * 0.85;
+    }
+  }
 
   if (mode === 'select') {
     maleHeroSelect.update(dt, { wave: false });
@@ -1113,9 +1403,84 @@ function frame(now) {
     femalePed.rotation.z -= dt * 0.25;
     positionSelectCamera();
   } else if (!prologue.isRunning()) {
+    // Straight-line locked Verdant Dash movement (ZERO mid-dash steering or auto-aim!)
+    if (dashActiveTimer > 0) {
+      dashActiveTimer = Math.max(0, dashActiveTimer - dt);
+      const hp = controller.getPos();
+      const dashSpeed = 24.5;
+      hp.x += dashDirX * dashSpeed * dt;
+      hp.z += dashDirZ * dashSpeed * dt;
+      if (zone === 'verdant') ensureVerdant().clampPosition(hp);
+      afterimageAccum += dt;
+      if (afterimageAccum >= 0.085) {
+        afterimageAccum = 0;
+        spawnAfterimage(hp, controller.getYaw());
+      }
+      // Hit enemies straight in path ONCE per dash for EXACT 3× sword damage (3D)!
+      const dashDmg = Math.round((masterState.get().atk || 18) * 3);
+      if (zone === 'verdant') {
+        for (const e of ensureVerdant().enemies) {
+          if (e.dead || dashHitIds.has(e.id)) continue;
+          if (Math.hypot(e.x - hp.x, e.z - hp.z) < e.rig.radius + 1.65) {
+            dashHitIds.add(e.id);
+            spawnDashShockwave(e.x, e.z);
+            damageVerdantEnemy(e, dashDmg, hp);
+          }
+        }
+      } else if (zone !== 'hall' && zone !== 'house' && zone !== 'market') {
+        combat.playerAoeSkill(hp, 2.2, dashDmg, '#52ff9e');
+      }
+    }
+
     controller.update(dt, activeHero);
     const pausedOrModal = dialogue.isOpen() || holyBag.isOpen() || portalSanctum.isOpen() || victoryUi.isOpen() || playerDead;
-    combat.update(dt, controller.getPos(), zone !== 'hall' && zone !== 'house' && zone !== 'market' && !pausedOrModal);
+    combat.update(dt, controller.getPos(), zone !== 'hall' && zone !== 'house' && zone !== 'market' && zone !== 'verdant' && !pausedOrModal);
+
+    // --- VERDANT OPEN-WORLD AI (12 DISTINCT SPECIES + 3-STAGE BEAST KING + REGION TOASTS!) ---
+    if (zone === 'verdant' && verdantWorld) {
+      verdantWorld.update(dt, camera);
+      const pp = controller.getPos();
+      const curRegion = verdantWorld.getRegionName(pp.z, pp.x);
+      if (curRegion !== lastVerdantRegion) {
+        lastVerdantRegion = curRegion;
+        hud.showToast(`⟐ ${curRegion}`, 2400);
+      }
+      if (!pausedOrModal && !verdantWorld.isBossDefeated()) {
+        for (const e of verdantWorld.enemies) {
+          if (e.dead) continue;
+          const dx = pp.x - e.x, dz = pp.z - e.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 48) continue; // distance-gated perf!
+          let moving = false;
+          if (dist < e.aggroDist) {
+            // Corrupted Wolves retreat briefly at low HP; Spore Sprites drift back when approached!
+            const flee = (e.retreatLow && e.hp / e.maxHp < 0.32) || (e.ranged && dist < 3.6);
+            const speedMult = e.isBoss ? (e.stage === 3 ? 1.48 : e.stage === 2 ? 1.24 : 1.0) : 1.0;
+            if (e.isBoss) hud.setBoss({ name: `${e.name} (Stage ${e.stage})`, hp: e.hp, maxHp: e.maxHp });
+            if (dist > e.range || flee) {
+              const dir = flee ? -1 : 1;
+              e.x += (dx / (dist || 1)) * e.speed * speedMult * dir * dt;
+              e.z += (dz / (dist || 1)) * e.speed * speedMult * dir * dt;
+              moving = true;
+            }
+            e.rig.root.rotation.y = Math.atan2(dx, dz);
+            e.attackCd -= dt * speedMult;
+            if (dist <= e.range + 0.35 && e.attackCd <= 0) {
+              e.attackCd = e.isBoss ? 1.35 : 1.6;
+              if (hurtInvuln <= 0) {
+                hurtInvuln = 0.7;
+                audio.playHurt();
+                hud.triggerHurtFlash();
+                masterState.restoreVitals(-e.atk, 0);
+                if (masterState.get().hp <= 0) { playerDead = true; hud.showDeath(); }
+              }
+            }
+          }
+          e.rig.root.position.set(e.x, e.isBoss ? 0.5 : 0, e.z);
+          e.rig.animate(dt, moving, e.isBoss && e.stage >= 2);
+        }
+      }
+    }
 
     // Trigger Town Waterfall / Fountain Blink-Horror Climax when walking up to the center fountain!
     if (zone === 'plaza' && masterState.get().flags?.waitingForFountain && !masterState.get().flags?.fountainClimaxDone && !pausedOrModal) {
@@ -1123,6 +1488,19 @@ function frame(now) {
       if (Math.hypot(pp.x, pp.z + 6.5) < 9.5) {
         masterState.setFlag('waitingForFountain', false);
         prologue.runFountainHorrorClimax();
+      }
+    }
+
+    // Walk/jump directly through any of the 7 Circular Portal Rings in Grand Hall to teleport!
+    if (zone === 'hall' && !prologue.isRunning() && !pausedOrModal && grandHall.portalRings) {
+      const hp = controller.getPos();
+      for (const ring of grandHall.portalRings) {
+        if (Math.hypot(hp.x - ring.x, hp.z - ring.z) < 1.55) {
+          audio.playPortal();
+          hud.showToast(`Entering ${ring.label} Realm...`, 2200);
+          enterZone(ring.realmId);
+          break;
+        }
       }
     }
 
@@ -1176,6 +1554,16 @@ window.__ELYSIUM__ = {
   enterPlay,
   triggerWakeUp: () => { enterZone('house'); prologue.runWakeUpCutscene(ensureHouse()); },
   triggerFountainClimax: () => { enterZone('plaza'); prologue.runFountainHorrorClimax(); },
+  triggerLuminaStory: () => { enterZone('hall'); prologue.runLuminaStoryCutscene(); },
+  awakenVerdantShield,
+  triggerVerdantDash,
+  getVerdantState: () => ({
+    zone,
+    aegisUnlocked: Boolean(masterState.get().flags?.aegisUnlocked),
+    dashCd,
+    enemiesCount: verdantWorld?.enemies?.length || 0,
+    region: verdantWorld ? verdantWorld.getRegionName(controller.getPos().z, controller.getPos().x) : null
+  }),
   setHeavenState: (hs) => applyHeavenState(hs),
   teleport: (x, z, yaw = 0, camYaw = 0) => { controller.teleport(x, z, yaw, camYaw); controller.update(0.016, activeHero); },
   openBag: (tab) => hud.openBag(tab),

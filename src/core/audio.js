@@ -84,9 +84,73 @@ export function createAudio(initialSettings = {}) {
     osc.stop(t + dur + 0.02);
   }
 
+  let voiceAudio = null;
+  function stopVoice() {
+    if (voiceAudio) {
+      try { voiceAudio.pause(); voiceAudio.currentTime = 0; } catch {}
+      voiceAudio = null;
+    }
+  }
+
+  function playVoiceClip(url, onEnd) {
+    stopVoice();
+    if (!url) { onEnd?.(); return null; }
+    try {
+      const a = new Audio(url);
+      a.volume = Math.max(0, Math.min(1, masterVolume * 0.95));
+      a.onended = () => { if (voiceAudio === a) voiceAudio = null; onEnd?.(); };
+      a.onerror = () => { if (voiceAudio === a) voiceAudio = null; onEnd?.(); };
+      voiceAudio = a;
+      const p = a.play();
+      if (p && p.catch) p.catch(() => { /* autoplay blocked */ });
+      return a;
+    } catch {
+      onEnd?.();
+      return null;
+    }
+  }
+
+  function playIllusionShatter() {
+    if (!sfxEnabled) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const t = c.currentTime;
+    // Layered glass crack noise burst (real shattering illusion!)
+    try {
+      const len = Math.floor(c.sampleRate * 0.95);
+      const buf = c.createBuffer(1, len, c.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const env = Math.pow(1 - i / len, 1.9);
+        const crackle = i % 620 < 40 ? 1.8 : 0.7;
+        data[i] = (Math.random() * 2 - 1) * env * crackle * 0.35;
+      }
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const hp = c.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1600, t);
+      const ng = c.createGain();
+      ng.gain.setValueAtTime(0.45, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.92);
+      src.connect(hp); hp.connect(ng); ng.connect(masterGain);
+      src.start(t);
+    } catch {}
+    // Crystalline shard pings cascading down
+    [2640, 2110, 1780, 1420, 1180, 880].forEach((f, idx) => {
+      setTimeout(() => tone(f, 0.32, 'triangle', 0.085, f * 0.86), idx * 48);
+    });
+    // Sub-bass sky-tear boom
+    tone(110, 1.15, 'sawtooth', 0.16, 36);
+    setTimeout(() => tone(78, 1.25, 'sine', 0.18, 28), 90);
+  }
+
   return {
     unlock: () => ensureContext(),
     syncSettings,
+    playVoiceClip,
+    stopVoice,
+    playIllusionShatter,
     playTap: () => tone(520, 0.07, 'sine', 0.06, 620),
     playJump: () => tone(210, 0.19, 'sine', 0.09, 440),
     playAttack: () => tone(420, 0.14, 'sawtooth', 0.055, 130),

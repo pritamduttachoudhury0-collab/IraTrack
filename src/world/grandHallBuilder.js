@@ -89,16 +89,28 @@ export function buildGrandHall(scene, fx) {
   lintel.position.set(0, 6.6 + (H - 6.6) / 2, L / 2);
   root.add(wallFrontL, wallFrontR, lintel);
 
-  // Exit glowing archway portal back to Heaven Plaza
-  const exitPortalMat = new THREE.MeshBasicMaterial({
-    color: 0xbaf2ff,
-    transparent: true,
-    opacity: 0.72,
-    side: THREE.DoubleSide
-  });
-  const exitPortal = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 6.2), exitPortalMat);
-  exitPortal.position.set(0, 3.1, L / 2 - 0.5);
-  root.add(exitPortal);
+  // Literal Massive Carved Ivory-and-Gold Double Citadel Doors (NO flat glowing portal!)
+  const ironGateMat = new THREE.MeshStandardMaterial({ color: 0x2f343f, metalness: 0.78, roughness: 0.35 });
+  const doorWoodMat = new THREE.MeshStandardMaterial({ color: 0x6b4528, roughness: 0.65, metalness: 0.12 });
+  for (const s of [-1, 1]) {
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(2.65, 6.2, 0.38), doorWoodMat);
+    leaf.position.set(s * 1.36, 3.1, L / 2 - 0.5);
+    const panelGold = new THREE.Mesh(new THREE.BoxGeometry(1.9, 4.8, 0.42), trimMat);
+    panelGold.position.set(s * 1.36, 3.1, L / 2 - 0.5);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.045, 8, 16), trimMat);
+    ring.position.set(s * 0.42, 2.65, L / 2 - 0.74);
+    root.add(leaf, panelGold, ring);
+    // Flanking iron gate bars on outer edges
+    for (let bi = 0; bi < 4; bi++) {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 5.8, 6), ironGateMat);
+      bar.position.set(s * (4.1 + bi * 0.38), 2.9, L / 2 - 0.52);
+      root.add(bar);
+    }
+  }
+  const exitPortalMat = new THREE.MeshBasicMaterial({ color: 0xbaf2ff, transparent: true, opacity: 0.25, side: THREE.DoubleSide });
+  const exitTransom = new THREE.Mesh(new THREE.CircleGeometry(2.8, 24, 0, Math.PI), exitPortalMat);
+  exitTransom.position.set(0, 6.3, L / 2 - 0.54);
+  root.add(exitTransom);
 
   const doorFrameTop = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.65, 1.6), trimMat);
   doorFrameTop.position.set(0, 6.55, L / 2 - 0.1);
@@ -145,7 +157,7 @@ export function buildGrandHall(scene, fx) {
     }
 
     // Grand Marble Columns with Gold Capitals + Banners
-    for (const cz of [-12, -5, 2, 9, 15]) {
+    for (const cz of [-5, 2, 9, 15]) {
       const colX = s * 7.2;
       const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.7, 1.5), trimMat);
       base.position.set(colX, 0.35, cz);
@@ -295,6 +307,114 @@ export function buildGrandHall(scene, fx) {
     { x: 0, y: 4.4, z: 8.8, rx: 3.4, rz: 1.8, ry: 0.4, color: 0xffe89e, scale: 0.92, speed: 0.8 }
   ], fx.glowHalo);
 
+  // --- 7 NAMED CIRCULAR WALK-IN PORTAL RINGS (stepping/jumping into any ring teleports!) ---
+  function makePortalVortexTex(hexStr, coreHex) {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.28, coreHex);
+    g.addColorStop(0.75, hexStr);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      const a0 = i * (Math.PI / 2);
+      ctx.arc(64, 64, 18 + i * 10, a0, a0 + Math.PI * 1.15);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function makeRingLabelSprite(label, colorHex) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 64;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = 'rgba(10,16,32,0.82)';
+    ctx.strokeStyle = colorHex;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(10, 8, 236, 48, 14);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fff8e6';
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 128, 33);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    sp.scale.set(2.9, 0.72, 1);
+    return sp;
+  }
+
+  const RING_DEFS = [
+    { realmId: 'verdant', label: 'VERDANT', color: '#4ee678', core: '#c2ffca', hex: 0x38d868 },
+    { realmId: 'infernal', label: 'INFERNAL', color: '#ff6432', core: '#ffd28e', hex: 0xff4c24 },
+    { realmId: 'frozen', label: 'FROZEN', color: '#5ee8ff', core: '#e6fcff', hex: 0x4ad8ff },
+    { realmId: 'abyssal', label: 'ABYSSAL', color: '#4284ff', core: '#b6d8ff', hex: 0x2e6eff },
+    { realmId: 'forgotten', label: 'FORGOTTEN', color: '#e6a84c', core: '#fff0be', hex: 0xd89432 },
+    { realmId: 'storm', label: 'STORM', color: '#b474ff', core: '#e8d4ff', hex: 0x9b54ff },
+    { realmId: 'corrupted', label: 'CORRUPTED', color: '#ff3c62', core: '#ffc2d2', hex: 0xe62048 }
+  ];
+  const portalRings = [];
+  for (let i = 0; i < RING_DEFS.length; i++) {
+    const def = RING_DEFS[i];
+    const tNorm = i / (RING_DEFS.length - 1); // 0..1
+    const angle = (tNorm - 0.5) * Math.PI * 0.86; // unobstructed majestic semicircle behind Lumina!
+    const rx = Math.sin(angle) * 11.4;
+    const rz = -9.2 - Math.cos(angle) * 7.6;
+
+    const rg = new THREE.Group();
+    rg.position.set(rx, 0, rz);
+    rg.rotation.y = -angle;
+
+    // Stone base pedestal anchored cleanly on marble floor
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.36, 1.05), wallMat);
+    ped.position.y = 0.18;
+    const pedTrim = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.1, 1.15), trimMat);
+    pedTrim.position.y = 0.36;
+    rg.add(ped, pedTrim);
+
+    // Outer circular golden portal ring
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: 0xf6cf62, emissive: def.hex, emissiveIntensity: 0.48, roughness: 0.24, metalness: 0.86
+    });
+    const outer = new THREE.Mesh(new THREE.TorusGeometry(1.36, 0.14, 12, 32), ringMat);
+    outer.position.y = 1.78;
+    const innerRim = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.05, 8, 28), new THREE.MeshBasicMaterial({ color: def.hex }));
+    innerRim.position.y = 1.78;
+
+    // Swirling circular vortex disc (walk/jump right through!)
+    const vortex = new THREE.Mesh(
+      new THREE.CircleGeometry(1.18, 28),
+      new THREE.MeshBasicMaterial({
+        map: makePortalVortexTex(def.color, def.core),
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    vortex.position.y = 1.78;
+
+    // Floating crisp name plaque right above each ring
+    const plaque = makeRingLabelSprite(def.label, def.color);
+    plaque.position.set(0, 3.68, 0);
+
+    rg.add(outer, innerRim, vortex, plaque);
+    root.add(rg);
+    portalRings.push({ realmId: def.realmId, label: def.label, x: rx, z: rz, r: 1.75, vortex, innerRim });
+  }
+
   // NPC interaction directory inside Grand Hall
   const interactables = [
     { id: 'exit_hall', label: 'Exit', sub: 'Heaven Plaza', x: 0, z: 16.8, r: 3.6 },
@@ -332,6 +452,10 @@ export function buildGrandHall(scene, fx) {
     }
     lumina.update(dt);
     fairies.update(dt);
+    for (const pr of portalRings) {
+      pr.vortex.rotation.z += dt * 1.15;
+      pr.innerRim.rotation.z -= dt * 0.45;
+    }
     for (const n of npcs) n.update(dt);
   }
 
@@ -339,6 +463,7 @@ export function buildGrandHall(scene, fx) {
     root,
     colliders,
     interactables,
+    portalRings,
     clampPosition(pos) {
       pos.x = Math.max(-W / 2 + 1.3, Math.min(W / 2 - 1.3, pos.x));
       pos.z = Math.max(-L / 2 + 1.8, Math.min(L / 2 - 1.5, pos.z));

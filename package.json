@@ -1,13 +1,12 @@
 {
-  "name": "3dbridge",
-  "version": "2.1.0",
+  "name": "elysium-fall-of-heaven",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 4173",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 4173",
-    "img2glb": "node scripts/img2glb.mjs"
+    "preview": "vite preview --host 0.0.0.0 --port 4173"
   },
   "dependencies": {
     "three": "0.160.0"
