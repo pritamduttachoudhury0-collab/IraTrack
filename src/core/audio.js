@@ -122,6 +122,16 @@ export function createAudio(initialSettings = {}) {
       [587.3, 880, 1174.6, 1568].forEach((f, idx) => {
         setTimeout(() => tone(f, 0.28, 'sine', 0.09), idx * 80);
       });
+    },
+    playVictory: () => {
+      [523.2, 659.2, 784, 1046.5, 1318.5, 1568].forEach((f, idx) => {
+        setTimeout(() => tone(f, 0.42, 'triangle', 0.1), idx * 110);
+      });
+    },
+    setAmbientTone: (hz = 196.0) => {
+      if (ambientOsc && ctx) {
+        ambientOsc.frequency.setTargetAtTime(hz, ctx.currentTime, 0.4);
+      }
     }
   };
 }

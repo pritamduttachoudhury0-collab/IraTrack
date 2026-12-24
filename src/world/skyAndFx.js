@@ -17,6 +17,11 @@ const SKY_VERT = `
 const SKY_FRAG = `
   uniform float uTime;
   uniform float uRuin; // 0 = beautiful, 1 = destroyed
+  uniform float uCustom; // 0 = Heaven dual-state, 1 = Realm custom palette
+  uniform vec3 uZenith;
+  uniform vec3 uMid;
+  uniform vec3 uHoriz;
+  uniform vec3 uCloud;
   varying vec3 vWorldDir;
 
   float hash(vec2 p) {
@@ -35,7 +40,7 @@ const SKY_FRAG = `
   float fbm(vec2 p) {
     float v = 0.0;
     float a = 0.5;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
       v += a * noise(p);
       p *= 2.04;
       a *= 0.5;
@@ -61,7 +66,10 @@ const SKY_FRAG = `
     vec3 dCol = mix(dHoriz, dMid, pow(h, 0.42));
     dCol = mix(dCol, dZenith, pow(h, 1.12));
 
-    vec3 col = mix(bCol, dCol, uRuin);
+    vec3 cCol = mix(uHoriz, uMid, pow(h, 0.42));
+    cCol = mix(cCol, uZenith, pow(h, 1.08));
+
+    vec3 col = mix(mix(bCol, dCol, uRuin), cCol, uCustom);
 
     // Layered drifting cumulus / storm clouds
     if (dir.y > 0.01) {
@@ -73,14 +81,16 @@ const SKY_FRAG = `
 
       vec3 bCloud = mix(vec3(0.88, 0.94, 1.0), vec3(1.0, 0.98, 0.94), c2);
       vec3 dCloud = mix(vec3(0.32, 0.05, 0.06), vec3(0.96, 0.24, 0.14), smoothstep(0.28, 0.88, c2));
-      col = mix(col, mix(bCloud, dCloud, uRuin), cloud * (0.68 + 0.18 * uRuin));
+      vec3 rCloud = mix(uCloud * 0.65, uCloud * 1.15, c2);
+      vec3 clCol = mix(mix(bCloud, dCloud, uRuin), rCloud, uCustom);
+      col = mix(col, clCol, cloud * (0.62 + 0.18 * uRuin));
     }
 
-    // Distant celestial sun / fractured red blood-moon halo behind citadel (-Z)
+    // Distant celestial sun / fractured halo behind citadel (-Z)
     vec3 glowDir = normalize(vec3(0.0, 0.36, -0.93));
     float gAmt = pow(max(dot(dir, glowDir), 0.0), mix(14.0, 10.0, uRuin));
-    vec3 sunCol = mix(vec3(0.85, 0.94, 1.0), vec3(1.0, 0.24, 0.12), uRuin);
-    col += sunCol * gAmt * mix(0.24, 0.72, uRuin);
+    vec3 sunCol = mix(mix(vec3(0.85, 0.94, 1.0), vec3(1.0, 0.24, 0.12), uRuin), uHoriz, uCustom);
+    col += sunCol * gAmt * mix(0.26, 0.68, max(uRuin, uCustom * 0.6));
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -89,7 +99,12 @@ const SKY_FRAG = `
 export function createSkyAndParticles(scene) {
   const skyUniforms = {
     uTime: { value: 0 },
-    uRuin: { value: 0 }
+    uRuin: { value: 0 },
+    uCustom: { value: 0 },
+    uZenith: { value: new THREE.Color(0x0c2448) },
+    uMid: { value: new THREE.Color(0x1f5296) },
+    uHoriz: { value: new THREE.Color(0x52a8ff) },
+    uCloud: { value: new THREE.Color(0x98d4ff) }
   };
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(320, 32, 20),
@@ -104,7 +119,7 @@ export function createSkyAndParticles(scene) {
   scene.add(sky);
 
   // Ambient floating golden light motes (Beautiful) / rising fire embers (Destroyed)
-  const COUNT = 220;
+  const COUNT = 90;
   const pos = new Float32Array(COUNT * 3);
   const vel = new Float32Array(COUNT);
   for (let i = 0; i < COUNT; i++) {
@@ -129,10 +144,23 @@ export function createSkyAndParticles(scene) {
 
   return {
     setDestroyed(isDestroyed, instant = true) {
+      skyUniforms.uCustom.value = 0;
       targetRuin = isDestroyed ? 1 : 0;
       if (instant) skyUniforms.uRuin.value = targetRuin;
       pMat.color.setHex(isDestroyed ? 0xff5a22 : 0xfff2b8);
       pMat.size = isDestroyed ? 0.34 : 0.24;
+    },
+    setCustomSky({ zenith, mid, horiz, cloud, moteColor = 0xfff0b0, moteSize = 0.28 }) {
+      skyUniforms.uZenith.value.setHex(zenith);
+      skyUniforms.uMid.value.setHex(mid);
+      skyUniforms.uHoriz.value.setHex(horiz);
+      skyUniforms.uCloud.value.setHex(cloud);
+      skyUniforms.uCustom.value = 1;
+      pMat.color.setHex(moteColor);
+      pMat.size = moteSize;
+    },
+    clearCustomSky() {
+      skyUniforms.uCustom.value = 0;
     },
     update(dt) {
       skyUniforms.uTime.value += dt;

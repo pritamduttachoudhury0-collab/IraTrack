@@ -7,6 +7,15 @@ import * as THREE from 'three';
 const loader = new THREE.TextureLoader();
 const cache = new Map();
 
+let ANISO = 8;
+export function setMaxAnisotropy(n) {
+  ANISO = Math.max(1, Math.min(4, n || 4));
+  for (const tex of cache.values()) {
+    tex.anisotropy = ANISO;
+    tex.needsUpdate = true;
+  }
+}
+
 export function loadTex(path, { repeatX = 1, repeatY = 1, srgb = true, clamp = false } = {}) {
   const key = `${path}|${repeatX}|${repeatY}|${srgb}|${clamp}`;
   if (cache.has(key)) return cache.get(key);
@@ -14,7 +23,8 @@ export function loadTex(path, { repeatX = 1, repeatY = 1, srgb = true, clamp = f
   tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.anisotropy = ANISO;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
   cache.set(key, tex);
   return tex;

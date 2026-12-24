@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { loadTex, makePbrSet } from '../core/textures.js';
+import { getGoldTrimPbr, getBarkPbr } from '../core/proceduralPbr.js';
 import { createGLBHero } from './glbHero.js';
 import { createFairySwarm } from './fairies.js';
 
@@ -70,9 +71,35 @@ export function buildHeaven(scene, fx) {
   const foliageMat = makePbrSet('foliage_lush', { repeatX: 2, repeatY: 2, roughness: 0.82, normalScale: 0.9, color: 0xffffff });
   const foliageLitMat = makePbrSet('foliage_lush', { repeatX: 2, repeatY: 2, roughness: 0.80, normalScale: 0.8, color: 0xc2f292 });
   const planterMat = makePbrSet('castle_ivory', { repeatX: 2, repeatY: 1, roughness: 0.52, color: 0xf4efe4 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf0c24d, roughness: 0.22, metalness: 0.88 });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4b31, roughness: 0.88 });
-  const rubbleMat = makePbrSet('island_rock', { repeatX: 1, repeatY: 1, roughness: 0.90, color: 0x5c4440 });
+  const goldPbr = getGoldTrimPbr(4, 2);
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: goldPbr.map,
+    normalMap: goldPbr.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: goldPbr.roughnessMap,
+    roughness: 0.32,
+    metalness: 0.88
+  });
+  const barkPbr = getBarkPbr(2, 3);
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: barkPbr.map,
+    normalMap: barkPbr.normalMap,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughness: 0.90
+  });
+  const rubbleMat = makePbrSet('island_rock', { repeatX: 1, repeatY: 1, roughness: 0.90, normalScale: 1.35, color: 0x5c4440 });
+
+  // Cached PBR maps bound directly onto GLB Citadel / Astrolabe / Islands / Side Arches
+  const glbIvoryMap = loadTex('./textures/castle_ivory.jpg', { repeatX: 3, repeatY: 3, srgb: true });
+  const glbIvoryNrm = loadTex('./textures/castle_ivory_n.jpg', { repeatX: 3, repeatY: 3, srgb: false });
+  const glbRoofMap = loadTex('./textures/roof_celestial.jpg', { repeatX: 3, repeatY: 3, srgb: true });
+  const glbRoofNrm = loadTex('./textures/roof_celestial_n.jpg', { repeatX: 3, repeatY: 3, srgb: false });
+  const glbRockMap = loadTex('./textures/island_rock.jpg', { repeatX: 3, repeatY: 3, srgb: true });
+  const glbRockNrm = loadTex('./textures/island_rock_n.jpg', { repeatX: 3, repeatY: 3, srgb: false });
+  const glbGrassMap = loadTex('./textures/foliage_lush.jpg', { repeatX: 3, repeatY: 3, srgb: true });
+  const glbGrassNrm = loadTex('./textures/foliage_lush_n.jpg', { repeatX: 3, repeatY: 3, srgb: false });
 
   const bannerBeautifulTex = loadTex('./textures/banner_celestial.png', { clamp: true });
   const bannerDestroyedTex = loadTex('./textures/banner_ruined.png', { clamp: true });
@@ -104,22 +131,28 @@ export function buildHeaven(scene, fx) {
       o.material = m;
       const n = m.name || '';
       if (n.includes('Ivory') || n.includes('Marble')) {
+        m.map = glbIvoryMap; m.normalMap = glbIvoryNrm; m.normalScale = new THREE.Vector2(0.85, 0.85);
+        m.needsUpdate = true;
         trackedMats.push({
           mat: m,
-          b: { color: m.color.getHex(), em: 0x000000, ei: 0, rough: m.roughness },
-          d: { color: 0x5e4542, em: 0x160404, ei: 0.18, rough: 0.84 }
+          b: { color: m.color.getHex(), em: 0x000000, ei: 0, rough: 0.58 },
+          d: { color: 0x5e4542, em: 0x160404, ei: 0.18, rough: 0.86 }
         });
       } else if (n.includes('Roof')) {
+        m.map = glbRoofMap; m.normalMap = glbRoofNrm; m.normalScale = new THREE.Vector2(1.05, 1.05);
+        m.needsUpdate = true;
         trackedMats.push({
           mat: m,
-          b: { color: m.color.getHex(), em: 0x000000, ei: 0, rough: m.roughness },
+          b: { color: m.color.getHex(), em: 0x000000, ei: 0, rough: 0.44 },
           d: { color: 0x2a1a22, em: 0x080002, ei: 0.1, rough: 0.78 }
         });
       } else if (n.includes('Gold')) {
+        m.map = goldPbr.map; m.normalMap = goldPbr.normalMap; m.normalScale = new THREE.Vector2(0.55, 0.55);
+        m.roughnessMap = goldPbr.roughnessMap; m.needsUpdate = true;
         trackedMats.push({
           mat: m,
-          b: { color: 0xf0c24d, em: 0x000000, ei: 0, rough: 0.22, metal: 0.88 },
-          d: { color: 0xa46c3a, em: 0x140602, ei: 0.12, rough: 0.52, metal: 0.62 }
+          b: { color: 0xffffff, em: 0x000000, ei: 0, rough: 0.3, metal: 0.88 },
+          d: { color: 0xa46c3a, em: 0x140602, ei: 0.12, rough: 0.56, metal: 0.62 }
         });
       } else if (n.includes('Glow') || n.includes('Water')) {
         trackedMats.push({
@@ -128,16 +161,20 @@ export function buildHeaven(scene, fx) {
           d: { color: 0xff3b28, em: 0xe61c14, ei: 1.45, rough: 0.18 }
         });
       } else if (n.includes('Grass')) {
+        m.map = glbGrassMap; m.normalMap = glbGrassNrm; m.normalScale = new THREE.Vector2(0.95, 0.95);
+        m.needsUpdate = true;
         trackedMats.push({
           mat: m,
-          b: { color: 0x589844, em: 0x000000, ei: 0, rough: 0.82 },
+          b: { color: 0xffffff, em: 0x000000, ei: 0, rough: 0.82 },
           d: { color: 0x4a3028, em: 0x000000, ei: 0, rough: 0.94 }
         });
       } else if (n.includes('Rock')) {
+        m.map = glbRockMap; m.normalMap = glbRockNrm; m.normalScale = new THREE.Vector2(1.25, 1.25);
+        m.needsUpdate = true;
         trackedMats.push({
           mat: m,
-          b: { color: 0xb2a89e, em: 0x161820, ei: 0.18, rough: 0.85 },
-          d: { color: 0x5c3e3c, em: 0x120202, ei: 0.12, rough: 0.92 }
+          b: { color: 0xbcb2a8, em: 0x161820, ei: 0.16, rough: 0.86 },
+          d: { color: 0x5c3e3c, em: 0x120202, ei: 0.12, rough: 0.94 }
         });
       }
     });

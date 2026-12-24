@@ -62,9 +62,17 @@ export function createHolyBag({ container, state, onModalChange }) {
       gridEl.appendChild(card);
     }
     countEl.textContent = `${claimed} / 7`;
-    trialEl.textContent = s.flags?.trialCleared
-      ? '✦ Sanctum Trial Cleared — Vessel Awakened!'
-      : 'Sanctum Trial: Defeat the Corrupted Wisps & Rift Warden';
+    if (claimed >= 7) {
+      trialEl.textContent = '✦ All Seven Crystals Reclaimed — Heaven Restored!';
+    } else if (claimed >= 6) {
+      trialEl.textContent = '✦ 6 / 7 Reclaimed — Only the Corrupted Realm of Eternity remains!';
+    } else if (s.flags?.heavenFallen) {
+      trialEl.textContent = `✦ Heaven Fallen — Reclaim remaining crystals via Portal Sanctum (${claimed} / 7)`;
+    } else if (s.flags?.trialCleared) {
+      trialEl.textContent = '✦ Sanctum Trial Cleared — Speak with Arch-Fairy Lumina!';
+    } else {
+      trialEl.textContent = 'Sanctum Trial: Defeat the Corrupted Wisps & Rift Warden';
+    }
   }
 
   function open() {

@@ -31,8 +31,8 @@ const REALMS = [
     crystal: 'Crystal of Frost',
     boss: 'Glacier Archon',
     color: '#6ee2ff',
-    unlocked: false,
-    desc: 'Phase 7 — Crystalline ice spires beneath eternal aurora snows.'
+    unlocked: true,
+    desc: 'Crystalline ice spires beneath eternal aurora snows.'
   },
   {
     id: 'abyssal',
@@ -41,8 +41,8 @@ const REALMS = [
     crystal: 'Crystal of Depths',
     boss: 'Leviathan Regent',
     color: '#3b82ff',
-    unlocked: false,
-    desc: 'Phase 7 — Bioluminescent coral sanctum deep beneath the tides.'
+    unlocked: true,
+    desc: 'Bioluminescent coral sanctum deep beneath the tides.'
   },
   {
     id: 'forgotten',
@@ -51,8 +51,8 @@ const REALMS = [
     crystal: 'Crystal of Earth',
     boss: 'Monolith Warden',
     color: '#eab44c',
-    unlocked: false,
-    desc: 'Phase 8 — Sunken desert temples of shifting golden stone.'
+    unlocked: true,
+    desc: 'Sunken desert temples of shifting golden stone.'
   },
   {
     id: 'storm',
@@ -61,8 +61,8 @@ const REALMS = [
     crystal: 'Crystal of Storms',
     boss: 'Tempest Lord',
     color: '#b078ff',
-    unlocked: false,
-    desc: 'Phase 8 — Floating sky-bridges torn by perpetual lightning.'
+    unlocked: true,
+    desc: 'Floating sky-bridges torn by perpetual lightning.'
   },
   {
     id: 'corrupted',
@@ -71,8 +71,8 @@ const REALMS = [
     crystal: 'Crystal of Eternity',
     boss: 'Void Sovereign',
     color: '#fff3ba',
-    unlocked: false,
-    desc: 'Phase 9 — Final mirror-void fortress before restoring Heaven.'
+    unlocked: true,
+    desc: 'Final mirror-void fortress before restoring Heaven.'
   }
 ];
 

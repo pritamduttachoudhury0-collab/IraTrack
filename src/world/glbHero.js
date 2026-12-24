@@ -70,6 +70,18 @@ export function createGLBHero(kind = 'male', shadowTex = null) {
         o.receiveShadow = true;
         // Disable frustum culling on skinned meshes so wide animations never pop out
         o.frustumCulled = false;
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            if (m.map) { m.map.anisotropy = 8; m.map.needsUpdate = true; }
+            if (m.normalMap) { m.normalMap.anisotropy = 8; m.normalMap.needsUpdate = true; }
+            // Keep fabric/crest crisp & prevent harsh metallic washout under bright sun/bloom
+            if (typeof m.metalness === 'number' && m.name && /cape|crest|robe|cloth|fabric|hair/i.test(m.name)) {
+              m.metalness = Math.min(m.metalness, 0.08);
+              m.roughness = Math.max(m.roughness ?? 0.65, 0.62);
+            }
+          }
+        }
       }
     });
     holder.add(cloned);

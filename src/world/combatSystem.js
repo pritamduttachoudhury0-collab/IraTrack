@@ -7,6 +7,7 @@
  * - Hitstop flash, spark particles, floating projected damage numbers & XP/loot callbacks
  */
 import * as THREE from 'three';
+import { getCrystalEnemyPbr, getGoldTrimPbr } from '../core/proceduralPbr.js';
 
 function createEnemyMesh(isBoss, theme = null) {
   const g = new THREE.Group();
@@ -16,21 +17,30 @@ function createEnemyMesh(isBoss, theme = null) {
   const emColor = theme?.em ?? (isBoss ? 0x8a102c : 0x521646);
   const eyeColor = theme?.eye ?? (isBoss ? 0xff422e : 0xff5ca8);
   const trimColor = theme?.trim ?? (isBoss ? 0xd99e3a : 0x9b4de0);
+  const cryPbr = getCrystalEnemyPbr();
+  const trimPbr = getGoldTrimPbr(2, 1);
 
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: baseColor,
+    color: new THREE.Color(baseColor).offsetHSL(0, 0.12, 0.22),
+    map: cryPbr.map,
+    normalMap: cryPbr.normalMap,
+    normalScale: new THREE.Vector2(1.15, 1.15),
     emissive: emColor,
-    emissiveIntensity: 0.72,
-    roughness: 0.34,
-    metalness: 0.45
+    emissiveMap: cryPbr.emissiveMap,
+    emissiveIntensity: isBoss ? 1.45 : 1.05,
+    roughness: 0.28,
+    metalness: 0.42
   });
   const coreMat = new THREE.MeshBasicMaterial({ color: eyeColor });
   const trimMat = new THREE.MeshStandardMaterial({
     color: trimColor,
+    map: trimPbr.map,
+    normalMap: trimPbr.normalMap,
+    normalScale: new THREE.Vector2(0.6, 0.6),
     emissive: emColor,
-    emissiveIntensity: 0.45,
-    metalness: 0.7,
-    roughness: 0.3
+    emissiveIntensity: 0.42,
+    metalness: 0.85,
+    roughness: 0.24
   });
 
   const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.58 * s, 0), bodyMat);
@@ -165,46 +175,46 @@ export function createCombatSystem({ scene, camera, container, callbacks }) {
 
   function spawnRealmBoss(realmId) {
     clearEnemies();
-    if (realmId === 'verdant') {
-      addEnemy({
-        id: 'king_verdant',
-        name: 'Bramble Sovereign',
-        x: 0,
-        z: -4.5,
-        hp: 240,
-        atk: 17,
-        speed: 3.6,
-        isBoss: true,
-        realmTag: 'verdant',
-        theme: { body: 0x1d4022, em: 0x1ca84a, eye: 0x86ff9c, trim: 0x94c848 }
-      });
-    } else if (realmId === 'infernal') {
-      addEnemy({
-        id: 'king_infernal',
-        name: 'Pyroclast Rex',
-        x: 0,
-        z: -4.5,
-        hp: 290,
-        atk: 21,
-        speed: 3.9,
-        isBoss: true,
-        realmTag: 'infernal',
-        theme: { body: 0x2c1412, em: 0xd6320e, eye: 0xffd24a, trim: 0xff7828 }
-      });
-    }
+    const specs = {
+      verdant: { id: 'king_verdant', name: 'Bramble Sovereign', hp: 240, atk: 17, speed: 3.6, theme: { body: 0x1d4022, em: 0x1ca84a, eye: 0x86ff9c, trim: 0x94c848 } },
+      infernal: { id: 'king_infernal', name: 'Pyroclast Rex', hp: 290, atk: 21, speed: 3.9, theme: { body: 0x2c1412, em: 0xd6320e, eye: 0xffd24a, trim: 0xff7828 } },
+      frozen: { id: 'king_frozen', name: 'Glacier Archon', hp: 330, atk: 23, speed: 3.7, theme: { body: 0x1a3d52, em: 0x28b8ec, eye: 0xdcfaff, trim: 0x8eeeff } },
+      abyssal: { id: 'king_abyssal', name: 'Leviathan Regent', hp: 360, atk: 24, speed: 3.8, theme: { body: 0x10284c, em: 0x1f7aff, eye: 0x72f0ff, trim: 0x52b8ff } },
+      forgotten: { id: 'king_forgotten', name: 'Monolith Warden', hp: 390, atk: 26, speed: 3.5, theme: { body: 0x423018, em: 0xc98a18, eye: 0xffea7a, trim: 0xf4c44e } },
+      storm: { id: 'king_storm', name: 'Tempest Lord', hp: 420, atk: 28, speed: 4.1, theme: { body: 0x261a42, em: 0x9842ff, eye: 0xffe4ff, trim: 0xd09cff } },
+      corrupted: { id: 'king_corrupted', name: 'Void Sovereign', hp: 520, atk: 32, speed: 4.2, theme: { body: 0x160a24, em: 0xb83eff, eye: 0xfff3ba, trim: 0xffdf7a } }
+    };
+    const cfg = specs[realmId];
+    if (!cfg) return;
+    addEnemy({
+      id: cfg.id,
+      name: cfg.name,
+      x: 0,
+      z: -4.5,
+      hp: cfg.hp,
+      atk: cfg.atk,
+      speed: cfg.speed,
+      isBoss: true,
+      realmTag: realmId,
+      theme: cfg.theme
+    });
   }
 
   function spawnRealmMinions(realmId) {
     clearEnemies();
-    if (realmId === 'verdant') {
-      const theme = { body: 0x204d28, em: 0x1fa854, eye: 0x9cffb4, trim: 0x7be06c };
-      addEnemy({ id: 'vs_1', name: 'Verdant Sprite', x: -6.5, z: 3.5, hp: 65, atk: 10, speed: 3.2, isBoss: false, realmTag: 'verdant', theme });
-      addEnemy({ id: 'vs_2', name: 'Verdant Sprite', x: 6.5, z: 3.5, hp: 65, atk: 10, speed: 3.2, isBoss: false, realmTag: 'verdant', theme });
-    } else if (realmId === 'infernal') {
-      const theme = { body: 0x381814, em: 0xb82e12, eye: 0xffbc42, trim: 0xff6828 };
-      addEnemy({ id: 'cs_1', name: 'Cinder Sentinel', x: -6.8, z: 3.2, hp: 82, atk: 13, speed: 3.4, isBoss: false, realmTag: 'infernal', theme });
-      addEnemy({ id: 'cs_2', name: 'Cinder Sentinel', x: 6.8, z: 3.2, hp: 82, atk: 13, speed: 3.4, isBoss: false, realmTag: 'infernal', theme });
-    }
+    const specs = {
+      verdant: { prefix: 'vs', name: 'Verdant Sprite', hp: 65, atk: 10, speed: 3.2, theme: { body: 0x204d28, em: 0x1fa854, eye: 0x9cffb4, trim: 0x7be06c } },
+      infernal: { prefix: 'cs', name: 'Cinder Sentinel', hp: 82, atk: 13, speed: 3.4, theme: { body: 0x381814, em: 0xb82e12, eye: 0xffbc42, trim: 0xff6828 } },
+      frozen: { prefix: 'fs', name: 'Frost Stalker', hp: 96, atk: 14, speed: 3.4, theme: { body: 0x1c445c, em: 0x28a4d8, eye: 0xdcfaff, trim: 0x7ce8ff } },
+      abyssal: { prefix: 'ts', name: 'Tide Sentinel', hp: 108, atk: 15, speed: 3.5, theme: { body: 0x122a4e, em: 0x1f68e0, eye: 0x72f0ff, trim: 0x4aa2ff } },
+      forgotten: { prefix: 'dc', name: 'Dust Construct', hp: 118, atk: 16, speed: 3.3, theme: { body: 0x4a381c, em: 0xc28a1e, eye: 0xffe478, trim: 0xebb448 } },
+      storm: { prefix: 'gs', name: 'Gale Spark', hp: 128, atk: 18, speed: 3.8, theme: { body: 0x2a1c48, em: 0x8a3cf0, eye: 0xffd8ff, trim: 0xc48aff } },
+      corrupted: { prefix: 've', name: 'Void Echo', hp: 145, atk: 20, speed: 3.9, theme: { body: 0x1a0c2c, em: 0x9e30f0, eye: 0xfff0b2, trim: 0xe8c464 } }
+    };
+    const cfg = specs[realmId];
+    if (!cfg) return;
+    addEnemy({ id: `${cfg.prefix}_1`, name: cfg.name, x: -6.6, z: 3.4, hp: cfg.hp, atk: cfg.atk, speed: cfg.speed, isBoss: false, realmTag: realmId, theme: cfg.theme });
+    addEnemy({ id: `${cfg.prefix}_2`, name: cfg.name, x: 6.6, z: 3.4, hp: cfg.hp, atk: cfg.atk, speed: cfg.speed, isBoss: false, realmTag: realmId, theme: cfg.theme });
   }
 
   function addEnemy({ id, name, x, z, hp, atk, speed, isBoss, realmTag = null, theme = null }) {

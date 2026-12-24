@@ -8,6 +8,8 @@
 import * as THREE from 'three';
 import { createGLBHero } from './glbHero.js';
 import { createArchFairy, createFairySwarm } from './fairies.js';
+import { makePbrSet } from '../core/textures.js';
+import { getGoldTrimPbr, getStainedGlassTex, getRoyalCarpetTex } from '../core/proceduralPbr.js';
 
 export function buildGrandHall(scene, fx) {
   const root = new THREE.Group();
@@ -19,13 +21,27 @@ export function buildGrandHall(scene, fx) {
   const beautifulOnly = [];
   const braziers = [];
 
-  // --- Materials following ART_BIBLE.md ---
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0xf0eadb, roughness: 0.38, metalness: 0.08 });
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0xf5f1e6, roughness: 0.62, metalness: 0.04 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0xe6bc52, roughness: 0.28, metalness: 0.84 });
-  const carpetMat = new THREE.MeshStandardMaterial({ color: 0x1a449a, roughness: 0.78 });
-  const windowMat = new THREE.MeshBasicMaterial({ color: 0xbaf0ff });
-  const bannerMat = new THREE.MeshStandardMaterial({ color: 0x1c4da8, roughness: 0.7, side: THREE.DoubleSide });
+  // --- Max-detail PBR Materials following ART_BIBLE.md ---
+  const floorMat = makePbrSet('marble_plaza', { repeatX: 6, repeatY: 8, roughness: 0.36, metalness: 0.08, normalScale: 0.78, color: 0xf8f3e8 });
+  const wallMat = makePbrSet('castle_ivory', { repeatX: 4, repeatY: 2, roughness: 0.56, metalness: 0.04, normalScale: 0.92, color: 0xf8f4ec });
+  const goldPbr = getGoldTrimPbr(3, 2);
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: goldPbr.map,
+    normalMap: goldPbr.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: goldPbr.roughnessMap,
+    roughness: 0.3,
+    metalness: 0.88
+  });
+  const carpetMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: getRoyalCarpetTex(),
+    roughness: 0.82,
+    metalness: 0.05
+  });
+  const windowMat = new THREE.MeshBasicMaterial({ map: getStainedGlassTex() });
+  const bannerMat = new THREE.MeshStandardMaterial({ color: 0x1c4da8, map: getRoyalCarpetTex(), roughness: 0.72, side: THREE.DoubleSide });
   const crystalMat = new THREE.MeshStandardMaterial({
     color: 0xaef0ff,
     emissive: 0x3eb4ff,
