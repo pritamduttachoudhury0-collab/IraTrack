@@ -213,6 +213,7 @@ function damageVerdantEnemy(e, dmg, sourcePos) {
   if (e.dead || (zone === 'verdant' && ensureVerdant().isBossDefeated())) return;
   e.hp = Math.max(0, e.hp - dmg);
   e.rig.setHpRatio(e.hp / e.maxHp);
+  e.rig.flashHit?.();
   combat.spawnFloatText(e.rig.root.position, `-${dmg}`, dmg >= 40 ? '#52ff9e' : '#ffe884', dmg >= 40);
   audio.playHit();
   if (e.isBoss) {
@@ -223,6 +224,7 @@ function damageVerdantEnemy(e, dmg, sourcePos) {
     }
     hud.setBoss({ name: `${e.name} (Stage ${e.stage})`, hp: e.hp, maxHp: e.maxHp });
   }
+  // Also ensure Beast King purification uses updated dual-form switch & tougher hit feedback!
   if (e.hp <= 0) {
     e.dead = true;
     const { leveledUp, level } = masterState.addXp(e.xp);
@@ -237,8 +239,8 @@ function damageVerdantEnemy(e, dmg, sourcePos) {
         {
           avatarKey: 'lumina',
           name: 'The Ancient Beast King',
-          title: 'Purified Guardian',
-          text: 'At last… the darkness recedes. Forgive me, traveler. The forest is quiet now. Claim the Crystal of Life behind my throne, and bring back the dawn of Elysium.'
+          title: 'Original Purified Form',
+          text: 'At last… the corruption shatters away. Forgive me, traveler. The kingdom rests in peace once more. Claim the Crystal of Life behind my throne, and restore the dawn of Elysium.'
         }
       ]);
     } else {
@@ -702,17 +704,25 @@ function enterZone(nextZone) {
   } else if (inVerdant) {
     const v = ensureVerdant();
     v.setVisible(true);
-    skyFx.setCustomSky(REALM_META.verdant.sky);
+    // Sunlit blue-sky -> misty emerald-teal atmospheric horizon matching Monster Design Sheet!
+    skyFx.setCustomSky({
+      zenith: 0x388ed6,
+      mid: 0x78cce0,
+      horiz: 0xcde8dc,
+      cloud: 0xf6fff9,
+      moteColor: 0x9effc0,
+      moteSize: 0.24
+    });
     audio.setAmbientTone(220);
     controller.setZoneClamp(v.clampPosition);
     controller.setCameraClamp(null);
     controller.setFloorHeight(null);
-    scene.fog.color.setHex(0x66b078);
-    scene.fog.near = 28;
-    scene.fog.far = 112;
-    hemi.color.setHex(0xd2ffe0); hemi.groundColor.setHex(0x285832); hemi.intensity = 1.0;
-    sun.color.setHex(0xfff4d4); sun.intensity = 1.65;
-    renderer.toneMappingExposure = 0.92;
+    scene.fog.color.setHex(0xb4ddd2);
+    scene.fog.near = 48;
+    scene.fog.far = 165;
+    hemi.color.setHex(0xe8f7ff); hemi.groundColor.setHex(0x3a6a44); hemi.intensity = 1.15;
+    sun.color.setHex(0xfff0c8); sun.intensity = 1.75;
+    renderer.toneMappingExposure = 0.94;
     controller.teleport(v.spawnPos.x, v.spawnPos.z, 0, 0);
     camera.position.set(0, 3.1, v.spawnPos.z + 5.0);
     lastVerdantRegion = 'The Forgotten Gateway';
@@ -1465,19 +1475,20 @@ function frame(now) {
             }
             e.rig.root.rotation.y = Math.atan2(dx, dz);
             e.attackCd -= dt * speedMult;
-            if (dist <= e.range + 0.35 && e.attackCd <= 0) {
-              e.attackCd = e.isBoss ? 1.35 : 1.6;
+            if (dist <= e.range + 0.4 && e.attackCd <= 0) {
+              e.attackCd = e.isBoss ? 1.05 : 1.25;
               if (hurtInvuln <= 0) {
-                hurtInvuln = 0.7;
+                hurtInvuln = 0.52;
+                const hitDmg = e.isBoss ? Math.round(e.atk * (1 + (e.stage - 1) * 0.25)) : e.atk;
                 audio.playHurt();
                 hud.triggerHurtFlash();
-                masterState.restoreVitals(-e.atk, 0);
+                masterState.restoreVitals(-hitDmg, 0);
                 if (masterState.get().hp <= 0) { playerDead = true; hud.showDeath(); }
               }
             }
           }
           e.rig.root.position.set(e.x, e.isBoss ? 0.5 : 0, e.z);
-          e.rig.animate(dt, moving, e.isBoss && e.stage >= 2);
+          e.rig.update?.(dt, { moving, attacking: e.attackCd > 0.9, stage: e.stage || 1 });
         }
       }
     }

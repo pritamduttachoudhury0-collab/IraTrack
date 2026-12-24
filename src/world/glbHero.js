@@ -102,15 +102,16 @@ export function createGLBHero(kind = 'male', shadowTex = null) {
     root.add(sh);
   }
 
-  // Real sculpted sword pivot held smoothly beside right hand (or attached to bone!)
-  const swordPivot = new THREE.Group();
+  // Forged sword mounted DIRECTLY inside ArmR bone once GLB loads!
+  // Blade stays constant & straight HORIZONTAL forward along his hand, moving 100% locked to ArmR.
+  const swordHolder = new THREE.Group();
   const swordMesh = isPlayerHero ? buildCelestialSword() : null;
   if (swordMesh) {
-    swordPivot.position.set(0.46, 0.92, -0.22);
-    swordPivot.rotation.set(0.65, 0.15, -0.25);
-    swordPivot.add(swordMesh);
-    root.add(swordPivot);
+    // Rotate blade +Y onto +Z (forward out of hero's hand inside holder which is flipped Math.PI)
+    swordMesh.rotation.set(Math.PI / 2, 0, 0);
+    swordHolder.add(swordMesh);
   }
+  let armRBone = null;
 
   // --- AEGIS OF THE VERDANT GUARDIAN (Worn on BACK; swings forward w/ 7 Spikes on Verdant Dash!) ---
   const shieldPivot = new THREE.Group();
@@ -222,6 +223,22 @@ export function createGLBHero(kind = 'male', shadowTex = null) {
     });
     holder.add(cloned);
 
+    // Anchor forged Celestial Broadsword DIRECTLY inside the real Right Arm bone!
+    if (swordMesh) {
+      cloned.traverse((o) => {
+        if (o.name === 'ArmR') armRBone = o;
+      });
+      if (armRBone) {
+        // Hand grip offset relative to shoulder bone ArmR (y down arm, z forward) — gleams cleanly beside right hip, straight horizontal!
+        swordHolder.position.set(kind === 'female' ? -0.10 : -0.14, kind === 'female' ? -0.40 : -0.44, 0.08);
+        swordHolder.rotation.set(0, -0.16, 0);
+        armRBone.add(swordHolder);
+      } else {
+        swordHolder.position.set(0.38, 0.96, -0.18);
+        root.add(swordHolder);
+      }
+    }
+
     mixer = new THREE.AnimationMixer(cloned);
     for (const clip of gltf.animations) {
       actions[clip.name] = mixer.clipAction(clip);
@@ -297,61 +314,67 @@ export function createGLBHero(kind = 'male', shadowTex = null) {
 
     if (attackTimer > 0) {
       attackTimer = Math.max(0, attackTimer - dt);
-      const t = 1 - attackTimer / 0.44;
-      // Weighty 3-phase strike: wind-up (0..0.22) -> explosive cleave (0.22..0.68) -> follow-through (0.68..1.0)
-      if (t < 0.22) {
-        const w = t / 0.22;
-        if (swordMesh) {
-          swordPivot.position.set(0.55 * swingDir, 1.18 + w * 0.28, 0.05 + w * 0.12);
-          swordPivot.rotation.set(-0.9 - w * 0.45, -swingDir * 0.85, -swingDir * 0.65);
-        }
+      const t = 1 - attackTimer / 0.42;
+      // Weighty 3-phase HORIZONTAL cleave keeping sword 100% LOCKED in ArmR hand bone!
+      if (swordMesh) swordMesh.visible = swordVisible;
+      if (t < 0.24) {
+        // Wind-up: rotate right shoulder back, torso coils right
+        const w = t / 0.24;
+        holder.rotation.y = Math.PI - swingDir * 0.48 * w;
         slashOuterMat.opacity = 0;
         slashInnerMat.opacity = 0;
       } else if (t < 0.68) {
-        const p = (t - 0.22) / 0.46;
-        const ease = 1 - Math.pow(1 - p, 2.2);
-        if (swordMesh) {
-          const arc = swingDir * (-1.35 + ease * 2.85);
-          swordPivot.position.set(Math.sin(arc) * 0.72, 1.08 - ease * 0.18, -0.45 - Math.cos(arc) * 0.32);
-          swordPivot.rotation.set(Math.PI * 0.48, arc, swingDir * 0.35);
-        }
+        // Explosive horizontal cleave sweep + glowing arc ribbon
+        const p = (t - 0.24) / 0.44;
+        const ease = 1 - Math.pow(1 - p, 2.3);
+        holder.rotation.y = Math.PI + swingDir * (-0.48 + ease * 1.18);
         const op = Math.sin(p * Math.PI);
-        slashOuterMat.opacity = op * 0.92;
-        slashInnerMat.opacity = op * 0.85;
+        slashOuterMat.opacity = op * 0.95;
+        slashInnerMat.opacity = op * 0.88;
         slashGroup.rotation.z = swingDir * (-1.35 + ease * 2.7);
-        slashGroup.rotation.x = 0.22 * swingDir;
+        slashGroup.rotation.x = 0.08 * swingDir;
       } else {
+        // Smooth follow-through & recovery back to forward stance
         const r = (t - 0.68) / 0.32;
-        if (swordMesh) {
-          swordPivot.position.set(
-            THREE.MathUtils.lerp(-0.55 * swingDir, 0.46, r),
-            THREE.MathUtils.lerp(0.88, 0.92, r),
-            THREE.MathUtils.lerp(-0.35, -0.22, r)
-          );
-          swordPivot.rotation.set(
-            THREE.MathUtils.lerp(1.4, 0.65, r),
-            THREE.MathUtils.lerp(swingDir * 1.1, 0.15, r),
-            THREE.MathUtils.lerp(swingDir * 0.3, -0.25, r)
-          );
-        }
-        slashOuterMat.opacity = Math.max(0, (1 - r) * 0.4);
+        holder.rotation.y = Math.PI + swingDir * 0.70 * (1 - r);
+        slashOuterMat.opacity = Math.max(0, (1 - r) * 0.38);
         slashInnerMat.opacity = 0;
       }
-      // Subtle heroic body lunge into slash
-      holder.rotation.y = Math.PI + Math.sin(t * Math.PI) * swingDir * 0.28;
+      // Keep sword firmly horizontal in hand while ArmR plays Attack swing
+      if (armRBone) {
+        // Counter-pitch ArmR X slightly so blade always cuts crisp & horizontal to ground!
+        const armSwing = t < 0.24
+          ? -(t / 0.24) * 0.95
+          : t < 0.68
+            ? -0.95 + ((t - 0.24) / 0.44) * 0.25
+            : -0.70 * (1 - (t - 0.68) / 0.32);
+        swordHolder.rotation.set(armSwing * 0.35, 0, 0);
+      }
       switchTo('Attack', 0.06);
+      // After mixer.update() runs, override ArmR yaw slightly for wide crisp horizontal arc
+      if (armRBone) {
+        const sweep = t < 0.24
+          ? -0.9 * swingDir * (t / 0.24)
+          : t < 0.68
+            ? swingDir * (-0.9 + (1 - Math.pow(1 - (t - 0.24) / 0.44, 2.2)) * 2.05)
+            : swingDir * 1.15 * (1 - (t - 0.68) / 0.32);
+        armRBone.rotation.x = -Math.PI * 0.42;
+        armRBone.rotation.y = sweep;
+        armRBone.rotation.z = 0.14;
+      }
       return;
     }
 
-    // Smooth resting idle/run blade carry
+    // Smooth resting idle/walk/run: sword stays CONSTANT & HORIZONTAL inside ArmR hand bone!
     holder.rotation.y = Math.PI;
     slashOuterMat.opacity = 0;
     slashInnerMat.opacity = 0;
     if (swordMesh) {
       swordMesh.visible = swordVisible;
-      const sway = speed > 0.25 ? Math.sin(bobT * (running ? 13 : 8)) * 0.08 : Math.sin(bobT * 2.4) * 0.03;
-      swordPivot.position.set(0.46, 0.9 + sway * 0.6, -0.18 - (running ? 0.08 : 0));
-      swordPivot.rotation.set(running ? 0.95 : 0.62 + sway, 0.15, -0.24);
+      // Keep sword straight horizontal to the ground by canceling ArmR's tiny idle/run pitch swing!
+      if (armRBone) {
+        swordHolder.rotation.set(-armRBone.rotation.x, 0, -armRBone.rotation.z * 0.5);
+      }
     }
 
     if (speed > 0.25) switchTo(running ? 'Run' : 'Walk', 0.14);
@@ -364,7 +387,7 @@ export function createGLBHero(kind = 'male', shadowTex = null) {
     isReady: () => ready,
     triggerAttack: () => {
       swingDir = -swingDir;
-      attackTimer = 0.44;
+      attackTimer = 0.42;
     },
     setSwordVisible: (v) => { swordVisible = Boolean(v); },
     setShieldEquipped: (v) => { shieldEquipped = Boolean(v); if (shieldPivot) shieldPivot.visible = Boolean(v); },

@@ -8,6 +8,18 @@ import * as THREE from 'three';
 import { makePbrSet } from '../../core/textures.js';
 import { getBarkPbr, getGoldTrimPbr } from '../../core/proceduralPbr.js';
 import { createVerdantCreature } from './verdantCreatures.js';
+import {
+  displaceNoiseGeometry,
+  createSculptedTerrain,
+  createAnimatedWaterShader,
+  createContactShadow,
+  createGlowHalo,
+  createVolumetricSunbeam,
+  buildInstancedGrass,
+  buildInstancedFlowers,
+  buildInstancedBoulders,
+  createParticleField
+} from '../envPolish.js';
 
 function makeSignTex(title, sub, borderHex = '#4af096') {
   const c = document.createElement('canvas');
@@ -102,45 +114,255 @@ export function buildVerdantOpenWorld(scene, fx) {
     { zMin: -260, zMax: -216, name: 'Royal Castle & Throne Chamber' }
   ];
 
-  // --- CONTINUOUS OPEN TERRAIN (150m × 300m emerald kingdom + mountain rim!) ---
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(150, 300), grassMat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, -0.05, -120);
+  // --- CONTINUOUS SCULPTED OPEN TERRAIN (vertex-colored rolling hills + flat road/plaza mask!) ---
+  const terrainGeom = createSculptedTerrain({ width: 160, depth: 310, segX: 52, segZ: 78, centerZ: -120, seed: 11 });
+  const terrainMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.9,
+    metalness: 0.02
+  });
+  const ground = new THREE.Mesh(terrainGeom, terrainMat);
+  ground.position.set(0, 0, -120);
   ground.receiveShadow = true;
   root.add(ground);
 
-  // Winding main stone highway running straight north from Portal (+12) -> Castle (-242)
+  // Winding main stone highway running straight north from Portal (+12) -> Castle (-242) w/ mossy curbs!
   const mainRoad = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 260), roadMat);
   mainRoad.rotation.x = -Math.PI / 2;
-  mainRoad.position.set(0, 0.01, -118);
+  mainRoad.position.set(0, 0.012, -118);
   mainRoad.receiveShadow = true;
   root.add(mainRoad);
+  for (const s of [-1, 1]) {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.22, 256), stoneMat);
+    curb.position.set(s * 5.15, 0.08, -118);
+    curb.receiveShadow = true;
+    root.add(curb);
+  }
 
-  // Distant emerald mountain ridge encircling ENTIRE valley well OUTSIDE gateway & castle!
-  const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x2a5434, roughness: 0.94 });
+  // Animated GLSL water shaders (Whispering Stream, Crystal River & 4 roaring waterfalls!)
+  const waterMats = [];
+  const riverShader = createAnimatedWaterShader({ colorDeep: 0x0d7484, colorShallow: 0x3ad8cf, foamColor: 0xeafffb, flowSpeed: 1.0, isWaterfall: false, opacity: 0.88 });
+  const fallShader = createAnimatedWaterShader({ colorDeep: 0x1688a8, colorShallow: 0x6ceeff, foamColor: 0xffffff, flowSpeed: 1.45, isWaterfall: true, opacity: 0.84 });
+  waterMats.push(riverShader, fallShader);
+
+  // Sculpted noise-displaced alpine mountain ridge encircling ENTIRE valley well OUTSIDE gateway & castle!
+  const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x2e5e46, roughness: 0.94 });
   for (let i = 0; i < 24; i++) {
     const a = (i / 24) * Math.PI * 2;
-    const x = Math.cos(a) * 112;
-    const z = -118 + Math.sin(a) * 188;
-    const h = 24 + (i % 4) * 9;
-    const mtn = new THREE.Mesh(new THREE.ConeGeometry(24 + (i % 3) * 8, h, 7), ridgeMat);
-    mtn.position.set(x, h / 2 - 2, z);
+    const x = Math.cos(a) * 116;
+    const z = -118 + Math.sin(a) * 194;
+    const h = 28 + (i % 4) * 11;
+    const mtnGeom = displaceNoiseGeometry(new THREE.ConeGeometry(26 + (i % 3) * 9, h, 9, 4), {
+      amp: 0.24, freq: 0.09, seed: i + 3, yScale: 0.14, baseFlatY: -h * 0.42
+    });
+    const mtn = new THREE.Mesh(mtnGeom, ridgeMat);
+    mtn.position.set(x, h / 2 - 2.5, z);
     root.add(mtn);
   }
 
-  // Helper: Giant ancient tree
+  // Helper: Celestial glowing lantern lamppost with soft bloom halo
+  const lampGlassMat = new THREE.MeshBasicMaterial({ color: 0xffe492 });
+  function addLantern(x, z, emerald = false) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 3.2, 7), stoneDark);
+    post.position.set(x, 1.6, z); post.castShadow = true;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.34, 6), goldMat);
+    cap.position.set(x, 3.45, z);
+    const orb = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.24, 0),
+      emerald ? emeraldMat : lampGlassMat
+    );
+    orb.position.set(x, 3.12, z);
+    const halo = createGlowHalo(2.3, emerald ? 0x54ffaa : 0xffd878, 0.36);
+    halo.position.set(x, 3.12, z);
+    root.add(post, cap, orb, halo);
+  }
+  for (const lz of [2, -28, -46, -64, -78, -162, -176, -190]) {
+    addLantern(-5.6, lz, lz <= -78);
+    addLantern(5.6, lz, lz <= -78);
+  }
+
+  // Helper: Mossy stone ruin archway framing zone transitions
+  function addStoneArch(z, width = 11.4, height = 7.4) {
+    const ag = new THREE.Group();
+    for (const s of [-1, 1]) {
+      const pilGeom = displaceNoiseGeometry(new THREE.BoxGeometry(1.8, height, 1.9, 2, 4, 2), { amp: 0.1, freq: 0.9, seed: z + s });
+      const pil = new THREE.Mesh(pilGeom, stoneMat);
+      pil.position.set(s * width * 0.5, height * 0.5, 0); pil.castShadow = true; pil.receiveShadow = true;
+      ag.add(pil);
+      const ao = createContactShadow(2.2, 0.48);
+      ao.position.set(s * width * 0.5, 0.03, 0);
+      ag.add(ao);
+    }
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(width * 0.5, 0.85, 8, 24, Math.PI), stoneMat);
+    arch.position.set(0, height - 0.3, 0); arch.castShadow = true;
+    const mossCap = new THREE.Mesh(new THREE.TorusGeometry(width * 0.5 + 0.35, 0.38, 6, 18, Math.PI * 0.72), leafMat);
+    mossCap.position.set(0, height + 0.05, 0); mossCap.rotation.z = 0.45;
+    ag.add(arch, mossCap);
+    ag.position.set(0, 0, z);
+    root.add(ag);
+  }
+  addStoneArch(-3.2, 11.8, 6.8);
+  addStoneArch(-158.0, 12.6, 8.2);
+  addStoneArch(-217.5, 13.6, 9.6);
+
+  // GPU-Instanced Foliage & Mossy Boulders (3 draw calls total for 414 organic props!)
+  const grassPts = [];
+  const flowerPts = [];
+  const boulderPts = [];
+  for (let i = 0; i < 260; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const x = side * (5.8 + Math.random() * 24);
+    const z = 14 - Math.random() * 224;
+    if ((z < -126 && z > -142) || (z < -186 && Math.abs(x) < 25)) continue;
+    grassPts.push({ x, z, s: 0.85 + Math.random() * 0.9, h: Math.random(), ry: Math.random() * Math.PI * 2 });
+  }
+  for (let i = 0; i < 110; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const x = side * (5.9 + Math.random() * 14);
+    const z = 14 - Math.random() * 210;
+    if (z < -126 && z > -142) continue;
+    flowerPts.push({ x, z, s: 0.75 + Math.random() * 0.65, ry: Math.random() * Math.PI * 2 });
+  }
+  for (let i = 0; i < 44; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const x = side * (8.5 + Math.random() * 26);
+    const z = 12 - Math.random() * 228;
+    boulderPts.push({ x, y: 0.15, z, sx: 0.8 + Math.random() * 1.6, sy: 0.6 + Math.random() * 1.2, sz: 0.8 + Math.random() * 1.5, ry: Math.random() * Math.PI });
+  }
+  root.add(buildInstancedGrass(grassPts));
+  root.add(buildInstancedFlowers(flowerPts));
+  root.add(buildInstancedBoulders(boulderPts, stoneMat));
+
+  // Atmospheric Particle Fields: Fireflies, Falling Leaves & Waterfall Mist Spray!
+  const fxParticles = [
+    createParticleField({ count: 95, color: 0xaaffc4, size: 0.58, opacity: 0.8, mode: 'drift', bounds: { x0: -26, x1: 26, y0: 0.8, y1: 11, z0: -210, z1: 14 } }),
+    createParticleField({ count: 70, color: 0x98e868, size: 0.42, opacity: 0.65, mode: 'fall', bounds: { x0: -28, x1: 28, y0: 0.2, y1: 14, z0: -115, z1: 12 } }),
+    createParticleField({ count: 80, color: 0xdcfbff, size: 1.6, opacity: 0.48, mode: 'spray', bounds: { x0: -30, x1: 30, y0: 0.4, y1: 6.8, z0: -146.5, z1: -140.5 } })
+  ];
+  for (const pf of fxParticles) root.add(pf.points);
+
+  // Volumetric golden-emerald sunbeams (god-rays) over Ancient Grove, Waterfalls & Throne Dais!
+  const sb1 = createVolumetricSunbeam(2.2, 6.4, 24, 0xd8ffd2, 0.14);
+  sb1.position.set(0, 11.5, -89.5); sb1.rotation.z = 0.24;
+  const sb2 = createVolumetricSunbeam(3.2, 8.8, 28, 0xd6fcff, 0.12);
+  sb2.position.set(0, 12.5, -136); sb2.rotation.z = -0.22;
+  const sb3 = createVolumetricSunbeam(3.0, 8.2, 26, 0xa8ffe0, 0.14);
+  sb3.position.set(0, 12.5, -238); sb3.rotation.z = 0.16;
+  root.add(sb1, sb2, sb3);
+
+  // Helper: Sculpted fluted ancient tree with flaring buttress roots & multi-tier lush canopies!
+  const leafLimeMat = new THREE.MeshStandardMaterial({ color: 0x6cb844, roughness: 0.78 });
   function addGiantTree(x, z, s = 1, corrupt = false) {
     const g = new THREE.Group();
-    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.55 * s, 0.95 * s, 7.5 * s, 8), barkMat);
-    tr.position.y = 3.75 * s; tr.castShadow = true;
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.48 * s, 0.88 * s, 7.6 * s, 10), barkMat);
+    tr.position.y = 3.8 * s; tr.castShadow = true;
+    // Buttress root flares grounding trunk naturally into moss grass
+    for (let r = 0; r < 4; r++) {
+      const a = (r / 4) * Math.PI * 2 + 0.4;
+      const rootFlare = new THREE.Mesh(new THREE.ConeGeometry(0.42 * s, 2.2 * s, 5), barkAncient);
+      rootFlare.position.set(Math.cos(a) * 0.75 * s, 0.75 * s, Math.sin(a) * 0.75 * s);
+      rootFlare.rotation.z = -Math.cos(a) * 0.65;
+      rootFlare.rotation.x = Math.sin(a) * 0.65;
+      g.add(rootFlare);
+    }
+    // Layered lush canopies (deep + mid + sunlit lime crest)
     const c1 = new THREE.Mesh(new THREE.IcosahedronGeometry(3.2 * s, 1), corrupt ? leafCorrupt : leafMat);
-    c1.position.set(0, 7.8 * s, 0);
-    const c2 = new THREE.Mesh(new THREE.IcosahedronGeometry(2.3 * s, 1), corrupt ? leafCorrupt : leafMat);
-    c2.position.set(1.6 * s, 6.8 * s, 0.9 * s);
-    g.add(tr, c1, c2);
+    c1.scale.set(1.2, 0.82, 1.15); c1.position.set(0, 7.8 * s, 0); c1.castShadow = true;
+    const c2 = new THREE.Mesh(new THREE.IcosahedronGeometry(2.3 * s, 1), corrupt ? leafCorrupt : leafLimeMat);
+    c2.scale.set(1.15, 0.76, 1.1); c2.position.set(1.6 * s, 7.1 * s, 0.8 * s);
+    const c3 = new THREE.Mesh(new THREE.IcosahedronGeometry(2.0 * s, 1), corrupt ? leafCorrupt : leafMat);
+    c3.scale.set(1.1, 0.78, 1.0); c3.position.set(-1.5 * s, 7.3 * s, -0.7 * s);
+    g.add(tr, c1, c2, c3);
+    g.add(createContactShadow(2.8 * s, 0.52));
     g.position.set(x, 0, z);
     root.add(g);
-    colliders.push({ x, z, r: 0.95 * s });
+    colliders.push({ x, z, r: 1.05 * s });
+  }
+
+  // Helper: Timber-framed cottage with pitched mossy gable roof, arched door, glowing amber windows & chimney!
+  const plasterMat = new THREE.MeshStandardMaterial({ color: 0xefe2c6, roughness: 0.78 });
+  const warmWinMat = new THREE.MeshBasicMaterial({ color: 0xffd278 });
+  const tealRoofMat = new THREE.MeshStandardMaterial({ color: 0x206852, roughness: 0.68 });
+  const bannerMat = new THREE.MeshStandardMaterial({ color: 0x1e8a62, emissive: 0x0a3826, emissiveIntensity: 0.25, roughness: 0.7 });
+  function addVillageCottage(x, z, rotY = 0) {
+    const cg = new THREE.Group();
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.65, 6.2), stoneMat);
+    plinth.position.y = 0.32;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(6.6, 3.8, 5.6), plasterMat);
+    wall.position.y = 2.55; wall.castShadow = true; wall.receiveShadow = true;
+    // Timber corner beams & horizontal fascia
+    for (const sx of [-3.3, 3.3]) for (const sz of [-2.8, 2.8]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.0, 0.32), barkAncient);
+      post.position.set(sx, 2.55, sz); cg.add(post);
+    }
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.26, 5.9), barkAncient);
+    fascia.position.y = 4.4;
+    // Pitched mossy emerald roof w/ overhang eaves
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(5.6, 2.9, 4), tealRoofMat);
+    roof.position.y = 5.85; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.1, 0.85), stoneDark);
+    chimney.position.set(2.0, 5.6, -1.2);
+    // Arched carved oak front door & glowing amber windows
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.35, 2.35, 0.16), barkMat);
+    door.position.set(0, 1.82, 2.84);
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.62, 2.55, 0.12), barkAncient);
+    doorFrame.position.set(0, 1.88, 2.8);
+    for (const sx of [-1.95, 1.95]) {
+      const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.18, 0.14), barkAncient);
+      winFrame.position.set(sx, 2.75, 2.82);
+      const winGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.88), warmWinMat);
+      winGlass.position.set(sx, 2.75, 2.9);
+      cg.add(winFrame, winGlass);
+    }
+    cg.add(plinth, wall, fascia, roof, chimney, doorFrame, door);
+    cg.add(createContactShadow(5.4, 0.52));
+    cg.position.set(x, 0, z);
+    cg.rotation.y = rotY;
+    root.add(cg);
+    colliders.push({ x, z, r: 4.1 });
+  }
+
+  // Helper: Ornate Royal Plaza District Building (replaces flat beige boxes completely!)
+  function addRoyalBuilding(x, z, w, h, d, faceTowardCenter = 1) {
+    const bg = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w + 0.9, 1.1, d + 0.9), stoneMat);
+    base.position.y = 0.55; base.receiveShadow = true;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), plasterMat);
+    body.position.y = 1.1 + h / 2; body.castShadow = true; body.receiveShadow = true;
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(w + 0.75, 0.65, d + 0.75), stoneMat);
+    cornice.position.y = 1.1 + h;
+    // Pitched emerald-slate roof w/ golden ridge crest
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.76, 4.2, 4), tealRoofMat);
+    roof.position.y = 1.1 + h + 2.35; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
+    const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), goldMat);
+    finial.position.y = 1.1 + h + 4.7;
+    // Carved corner pilasters & front royal banners
+    for (const sx of [-w / 2, w / 2]) for (const sz of [-d / 2, d / 2]) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.65, h + 0.4, 0.65), stoneMat);
+      pil.position.set(sx, 1.1 + h / 2, sz); bg.add(pil);
+    }
+    const faceX = faceTowardCenter * (w / 2 + 0.08);
+    // Arched door + glowing upper stained-glass windows facing the Royal Plaza
+    const archDoor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.2, 2.2), barkAncient);
+    archDoor.position.set(faceX, 2.7, 0);
+    for (const wz of [-2.3, 2.3]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.1, 1.3), warmWinMat);
+      win.position.set(faceX, 5.2, wz); bg.add(win);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.45, 1.65), stoneDark);
+      trim.position.set(faceX, 5.2, wz); bg.add(trim);
+    }
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.6, 1.25), bannerMat);
+    banner.position.set(faceX + faceTowardCenter * 0.14, h * 0.62, 0);
+    const bTrim = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.35, 1.35), goldMat);
+    bTrim.position.set(faceX + faceTowardCenter * 0.14, h * 0.62 - 1.75, 0);
+    // Hanging emerald moss draped along cornice
+    const moss = new THREE.Mesh(new THREE.BoxGeometry(w + 0.85, 0.65, d + 0.85), leafMat);
+    moss.position.y = 1.1 + h + 0.15;
+    bg.add(base, body, cornice, roof, finial, archDoor, banner, bTrim, moss);
+    bg.add(createContactShadow(Math.max(w, d) * 0.78, 0.55));
+    bg.position.set(x, 0, z);
+    root.add(bg);
+    colliders.push({ x, z, r: Math.max(w, d) * 0.56 });
   }
 
   // Helper: Hidden treasure chest
@@ -162,19 +384,20 @@ export function buildVerdantOpenWorld(scene, fx) {
     const rig = createVerdantCreature(kind);
     rig.root.position.set(x, 0, z);
     root.add(rig.root);
+    // SIGNIFICANTLY HARDER, tactical Soulslike-lite Verdant combat balance!
     const stats = {
-      thornling: { name: 'Thornling', hp: 36, atk: 6, speed: 3.2, xp: 14, range: 1.8 },
-      spore_sprite: { name: 'Spore Sprite', hp: 30, atk: 5, speed: 2.6, xp: 16, range: 4.5, ranged: true },
-      corrupted_wolf: { name: 'Corrupted Wolf', hp: 58, atk: 9, speed: 4.5, xp: 24, range: 2.1, retreatLow: true },
-      root_guardian: { name: 'Root Guardian', hp: 110, atk: 14, speed: 2.4, xp: 40, range: 2.4 },
-      forest_stalker: { name: 'Forest Stalker', hp: 82, atk: 13, speed: 4.1, xp: 38, range: 2.2 },
-      spore_brute: { name: 'Spore Brute', hp: 125, atk: 16, speed: 2.1, xp: 44, range: 2.5 },
-      ancient_treant: { name: 'Ancient Treant', hp: 150, atk: 18, speed: 2.0, xp: 58, range: 2.8 },
-      emerald_beetle: { name: 'Emerald Beetle', hp: 90, atk: 12, speed: 3.8, xp: 34, range: 2.0 },
-      forest_harpy: { name: 'Forest Harpy', hp: 78, atk: 11, speed: 4.3, xp: 36, range: 3.0 },
-      corrupted_stag: { name: 'Corrupted Stag', hp: 105, atk: 15, speed: 4.8, xp: 42, range: 2.3 },
-      verdant_knight: { name: 'Verdant Knight', hp: 130, atk: 16, speed: 3.3, xp: 55, range: 2.3 },
-      beast_king: { name: 'Corrupted Beast King', hp: 460, atk: 22, speed: 3.5, xp: 280, range: 3.6, isBoss: true }
+      thornling: { name: 'Thornling', hp: 68, atk: 11, speed: 3.6, xp: 20, range: 1.9 },
+      spore_sprite: { name: 'Spore Sprite', hp: 58, atk: 10, speed: 2.9, xp: 22, range: 4.8, ranged: true },
+      corrupted_wolf: { name: 'Corrupted Wolf', hp: 118, atk: 16, speed: 5.0, xp: 34, range: 2.2, retreatLow: true },
+      root_guardian: { name: 'Root Guardian', hp: 225, atk: 22, speed: 2.7, xp: 58, range: 2.5 },
+      forest_stalker: { name: 'Forest Stalker', hp: 175, atk: 21, speed: 4.5, xp: 54, range: 2.3 },
+      spore_brute: { name: 'Spore Brute', hp: 265, atk: 24, speed: 2.4, xp: 66, range: 2.6 },
+      ancient_treant: { name: 'Ancient Treant', hp: 340, atk: 28, speed: 2.2, xp: 84, range: 3.0 },
+      emerald_beetle: { name: 'Emerald Beetle', hp: 195, atk: 20, speed: 4.2, xp: 50, range: 2.1 },
+      forest_harpy: { name: 'Forest Harpy', hp: 155, atk: 18, speed: 4.6, xp: 52, range: 3.1 },
+      corrupted_stag: { name: 'Corrupted Stag', hp: 188, atk: 22, speed: 5.2, xp: 60, range: 2.4 },
+      verdant_knight: { name: 'Verdant Knight', hp: 255, atk: 25, speed: 3.6, xp: 78, range: 2.4 },
+      beast_king: { name: 'Corrupted Beast King', hp: 1150, atk: 34, speed: 3.9, xp: 450, range: 3.9, isBoss: true }
     }[kind];
 
     enemies.push({
@@ -209,18 +432,20 @@ export function buildVerdantOpenWorld(scene, fx) {
     new THREE.MeshBasicMaterial({ color: 0x62ffb8, transparent: true, opacity: 0.6, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
   );
   gateVortex.position.set(0, 2.3, 14.5);
-  root.add(gateRing, gateVortex);
+  const gateHalo = createGlowHalo(6.2, 0x54ffbe, 0.42);
+  gateHalo.position.set(0, 2.3, 14.5);
+  root.add(gateRing, gateVortex, gateHalo);
   interactables.push({ id: 'verdant_return', x: 0, z: 14.2, r: 3.6, label: 'Return', sub: 'Heaven Grand Hall' });
 
-  // Ancient glowing wooden signboard grounded right beside the path (post BEHIND board — zero clipping!)
+  // Ancient glowing wooden signboard grounded strictly BEHIND board (zero text clipping!)
   const signPost = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.5, 0.24), barkAncient);
-  signPost.position.set(4.8, 1.25, 6.08);
+  signPost.position.set(4.8, 1.25, 5.88);
   const signBoard = new THREE.Mesh(
     new THREE.BoxGeometry(4.2, 1.65, 0.16),
     new THREE.MeshBasicMaterial({ map: makeSignTex('THE VERDANT KINGDOM', 'Follow the path to the Royal Sanctuary. Corruption reigns where life once flourished.') })
   );
   signBoard.position.set(4.8, 2.45, 6.24);
-  signBoard.rotation.y = -0.22;
+  signBoard.rotation.y = -0.18;
   root.add(signPost, signBoard);
   interactables.push({ id: 'verdant_sign', x: 4.8, z: 6.2, r: 4.0, label: 'Read', sub: 'Ancient Signboard' });
 
@@ -245,9 +470,9 @@ export function buildVerdantOpenWorld(scene, fx) {
   }
 
   // --- 2. THE WHISPERING WOODS (z = 0..-42) ---
-  // Small turquoise stream crossing under a wooden bridge at z = -18
-  const stream = new THREE.Mesh(new THREE.PlaneGeometry(36, 4.4), waterMat);
-  stream.rotation.x = -Math.PI / 2; stream.position.set(0, 0.03, -18);
+  // Animated turquoise stream crossing under a wooden bridge at z = -18
+  const stream = new THREE.Mesh(new THREE.PlaneGeometry(42, 4.8, 12, 4), riverShader);
+  stream.rotation.x = -Math.PI / 2; stream.position.set(0, 0.04, -18);
   root.add(stream);
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.35, 5.2), woodLight);
   bridge.position.set(0, 0.22, -18); bridge.receiveShadow = true;
@@ -269,16 +494,12 @@ export function buildVerdantOpenWorld(scene, fx) {
   spawnEnemy('w_w1', 'corrupted_wolf', 3.6, -34);
   spawnEnemy('w_w2', 'corrupted_wolf', -3.2, -37);
 
-  // --- 3. THE FORGOTTEN VILLAGE (z = -42..-78) ---
+  // --- 3. THE FORGOTTEN VILLAGE (z = -42..-78) — timber-framed mossy cottages! ---
   for (const h of [
-    { x: -12, z: -50 }, { x: 12, z: -52 }, { x: -12.5, z: -66 }, { x: 12.5, z: -68 }
+    { x: -12.5, z: -50, ry: Math.PI / 2 }, { x: 12.5, z: -52, ry: -Math.PI / 2 },
+    { x: -13, z: -66, ry: Math.PI / 2 }, { x: 13, z: -68, ry: -Math.PI / 2 }
   ]) {
-    const house = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.2, 5.8), woodLight);
-    house.position.set(h.x, 2.1, h.z); house.castShadow = true;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(5.6, 2.8, 4), leafCorrupt);
-    roof.position.set(h.x, 5.6, h.z); roof.rotation.y = Math.PI / 4;
-    root.add(house, roof);
-    colliders.push({ x: h.x, z: h.z, r: 4.1 });
+    addVillageCottage(h.x, h.z, h.ry);
   }
   // Central dry fountain w/ inscription
   const fRing = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.5, 0.85, 16), stoneMat);
@@ -311,20 +532,27 @@ export function buildVerdantOpenWorld(scene, fx) {
   altar.position.set(0, 0.45, -89.5); altar.receiveShadow = true;
   root.add(altar);
 
-  // Suspended glowing Aegis of the Verdant Guardian inside magical dome!
+  // Suspended glowing Aegis of the Verdant Guardian inside magical dome (faces player south +Z!)
   const altarShield = new THREE.Group();
   altarShield.position.set(0, 2.35, -89.5);
   const sPlate = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.48, 0.16), barkAncient);
   const sRim = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.58, 0.12), goldMat);
   const sCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), emeraldMat);
   sCore.position.z = 0.14;
+  for (const sx of [-0.34, 0.34]) {
+    const sSide = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), emeraldMat);
+    sSide.position.set(sx, 0.38, 0.14);
+    altarShield.add(sSide);
+  }
   altarShield.add(sRim, sPlate, sCore);
   const shieldDome = new THREE.Mesh(
     new THREE.SphereGeometry(1.65, 18, 14),
     new THREE.MeshBasicMaterial({ color: 0x3eff98, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false })
   );
   shieldDome.position.set(0, 2.35, -89.5);
-  root.add(altarShield, shieldDome);
+  const shieldHalo = createGlowHalo(5.4, 0x48ff9e, 0.45);
+  shieldHalo.position.set(0, 2.35, -89.5);
+  root.add(altarShield, shieldDome, shieldHalo);
   interactables.push({ id: 'aegis_altar', x: 0, z: -89.5, r: 4.4, label: 'Awaken', sub: 'Aegis of the Verdant Guardian' });
 
   // --- 5. THE ROOTLANDS — OPTIONAL UNDERGROUND CAVE (x = +18..+46, z = -100..-138) ---
@@ -353,22 +581,24 @@ export function buildVerdantOpenWorld(scene, fx) {
   spawnEnemy('rl_2', 'forest_stalker', 35, -119);
   spawnEnemy('rl_3', 'spore_brute', 31, -128);
 
-  // --- 6. CRYSTAL WATERFALLS VALLEY (z = -112..-156) ---
-  const river = new THREE.Mesh(new THREE.PlaneGeometry(88, 14), waterMat);
-  river.rotation.x = -Math.PI / 2; river.position.set(0, 0.02, -134);
+  // --- 6. CRYSTAL WATERFALLS VALLEY (z = -112..-156) — Animated GLSL River + Sculpted Crags! ---
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(110, 15, 24, 6), riverShader);
+  river.rotation.x = -Math.PI / 2; river.position.set(0, 0.03, -134);
   root.add(river);
   const vBridge = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.45, 15.2), stoneMat);
   vBridge.position.set(0, 0.24, -134); vBridge.receiveShadow = true;
   root.add(vBridge);
   for (const wx of [-24, -13, 13, 25]) {
-    const cliff = new THREE.Mesh(new THREE.BoxGeometry(9.5, 22, 6), stoneDark);
-    cliff.position.set(wx, 11, -148);
-    const fall = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.6, 21.5),
-      new THREE.MeshBasicMaterial({ color: 0x62f4ff, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
-    );
-    fall.position.set(wx, 10.7, -144.8);
-    root.add(cliff, fall);
+    const cliffGeom = displaceNoiseGeometry(new THREE.BoxGeometry(10.8, 22, 7.2, 4, 6, 3), {
+      amp: 0.22, freq: 0.22, seed: Math.abs(wx) + 5, yScale: 0.14
+    });
+    const cliff = new THREE.Mesh(cliffGeom, stoneDark);
+    cliff.position.set(wx, 10.6, -148.5); cliff.castShadow = true; cliff.receiveShadow = true;
+    const fall = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 21.8, 1, 8), fallShader);
+    fall.position.set(wx, 10.7, -144.4);
+    const mistHalo = createGlowHalo(7.5, 0x9ef6ff, 0.34);
+    mistHalo.position.set(wx, 2.2, -143.5);
+    root.add(cliff, fall, mistHalo);
     waterfalls.push(fall);
   }
   spawnEnemy('cw_1', 'ancient_treant', -11, -124);
@@ -384,9 +614,9 @@ export function buildVerdantOpenWorld(scene, fx) {
       root.add(stat);
     }
   }
-  spawnEnemy('rr_1', 'verdant_knight', -3.6, -168);
-  spawnEnemy('rr_2', 'verdant_knight', 3.6, -172);
-  spawnEnemy('rr_3', 'verdant_knight', 0, -180);
+  spawnEnemy('rr_1', 'verdant_knight', -4.2, -168);
+  spawnEnemy('rr_2', 'verdant_knight', 4.2, -172);
+  spawnEnemy('rr_3', 'verdant_knight', 3.4, -182);
 
   // --- 8. THE BEAST KING'S KINGDOM (z = -186..-216) ---
   const plaza = new THREE.Mesh(new THREE.PlaneGeometry(46, 32), roadMat);
@@ -401,33 +631,53 @@ export function buildVerdantOpenWorld(scene, fx) {
   colliders.push({ x: 0, z: -199, r: 2.5 });
   interactables.push({ id: 'kingdom_records', x: -12, z: -198, r: 4.0, label: 'Read', sub: 'Ancient Library Records' });
 
-  // Flanking kingdom district buildings (Library, Gardens, Barracks, Cathedral)
-  for (const [bx, bz, bh, col] of [
-    [-16, -198, 7.5, 0xc8c0a8], [16, -198, 6.8, 0xbcb8a4],
-    [-15, -211, 8.2, 0xb8b2a2], [15, -211, 9.2, 0xc2bcaa]
-  ]) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(8.2, bh, 8.0), new THREE.MeshStandardMaterial({ color: col, roughness: 0.78 }));
-    b.position.set(bx, bh / 2, bz); b.castShadow = true;
-    const vine = new THREE.Mesh(new THREE.BoxGeometry(8.5, 1.8, 8.3), leafCorrupt);
-    vine.position.set(bx, bh - 0.6, bz);
-    root.add(b, vine);
-    colliders.push({ x: bx, z: bz, r: 4.8 });
-  }
+  // Ornate Royal Kingdom District Architecture (Library, Gardens, Barracks, Cathedral!)
+  addRoyalBuilding(-16, -198, 8.6, 7.2, 8.4, 1);
+  addRoyalBuilding(16, -198, 8.2, 6.8, 8.0, -1);
+  addRoyalBuilding(-15.5, -212, 8.8, 8.2, 8.6, 1);
+  addRoyalBuilding(15.5, -212, 9.2, 9.2, 8.8, -1);
+
+  // Sculpted Uncorrupted King Statue in the Royal Plaza (replaces golden box!)
+  kStat.visible = false;
+  const statueBody = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.05, 2.5, 10), ivoryWhiteMatOrGold());
+  function ivoryWhiteMatOrGold() { return new THREE.MeshStandardMaterial({ color: 0xe6e0d0, roughness: 0.42, metalness: 0.2 }); }
+  statueBody.position.set(0, 2.85, -199);
+  const statueHead = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), ivoryWhiteMatOrGold());
+  statueHead.position.set(0, 4.45, -199);
+  const statueCrown = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.08, 6, 14), goldMat);
+  statueCrown.rotation.x = Math.PI / 2; statueCrown.position.set(0, 4.85, -199);
+  root.add(statueBody, statueHead, statueCrown);
 
   // --- 9–11. BEAST KING'S CASTLE & THRONE CHAMBER (z = -216..-248) ---
   const throneFloor = new THREE.Mesh(new THREE.CylinderGeometry(20, 21, 0.5, 28), roadMat);
   throneFloor.position.set(0, 0.25, -234); throneFloor.receiveShadow = true;
   root.add(throneFloor);
   for (const s of [-1, 1]) {
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4.4, 24, 12), stoneDark);
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4.5, 24, 14), stoneMat);
     tower.position.set(s * 17.5, 12, -228); tower.castShadow = true;
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(4.6, 8.5, 12), leafCorrupt);
-    spire.position.set(s * 17.5, 28, -228);
-    root.add(tower, spire);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.0, 1.2, 14), stoneDark);
+    collar.position.set(s * 17.5, 23.6, -228);
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(4.8, 9.2, 12), tealRoofMat);
+    spire.position.set(s * 17.5, 28.4, -228);
+    const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), goldMat);
+    finial.position.set(s * 17.5, 33.2, -228);
+    const ban = new THREE.Mesh(new THREE.BoxGeometry(1.8, 7.5, 0.18), bannerMat);
+    ban.position.set(s * 17.5, 14.5, -223.4);
+    root.add(tower, collar, spire, finial, ban);
   }
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(36, 16, 2.5), stoneDark);
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(36, 16, 2.5), stoneMat);
   backWall.position.set(0, 8, -252);
-  root.add(backWall);
+  // Glowing stained-glass rose window behind the Beast King's throne!
+  const roseRing = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.45, 8, 28), goldMat);
+  roseRing.position.set(0, 10.5, -250.5);
+  const roseGlass = new THREE.Mesh(
+    new THREE.CircleGeometry(4.0, 24),
+    new THREE.MeshBasicMaterial({ color: 0x3ef0b4, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+  );
+  roseGlass.position.set(0, 10.5, -250.6);
+  const roseHalo = createGlowHalo(11.5, 0x48ffc0, 0.36);
+  roseHalo.position.set(0, 10.5, -250.2);
+  root.add(backWall, roseRing, roseGlass, roseHalo);
 
   // Crystal of Life Altar (unlocked upon purifying the Beast King!)
   const crystalPed = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.9, 1.2, 10), goldMat);
@@ -492,8 +742,10 @@ export function buildVerdantOpenWorld(scene, fx) {
         b.mesh.position.y = b.baseY + Math.sin(t * 1.4 + b.phase) * 1.2;
         b.mesh.rotation.y = Math.cos(t * 0.35 + b.phase) > 0 ? 0 : Math.PI;
       }
+      for (const wm of waterMats) wm.uniforms.uTime.value = t;
+      for (const pf of fxParticles) pf.update(dt);
       for (const wf of waterfalls) {
-        wf.material.opacity = 0.65 + Math.sin(t * 7 + wf.position.x) * 0.1;
+        wf.position.y = 10.7 + Math.sin(t * 2.5 + wf.position.x) * 0.04;
       }
       for (const e of enemies) {
         if (!e.dead && cam) e.rig.lookAtCam(cam);
