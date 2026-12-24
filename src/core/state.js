@@ -58,6 +58,19 @@ export function createMasterState() {
 
   function loadFromStorage() {
     try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('reset') === '1' || params.get('newgame') === '1') {
+        localStorage.removeItem(SAVE_KEY);
+        params.delete('reset');
+        params.delete('newgame');
+        const nextUrl = window.location.pathname + (params.toString() ? `?${params}` : '') + window.location.hash;
+        window.history.replaceState({}, '', nextUrl);
+        return createDefaultState();
+      }
+    } catch {
+      // Ignore query/storage errors
+    }
+    try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return createDefaultState();
       const parsed = JSON.parse(raw);

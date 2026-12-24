@@ -209,6 +209,15 @@ export function createHud({ container, state, inventory, callbacks }) {
             <span data-role="heaven-label">Preview Destroyed Heaven</span><small>Same City</small>
           </button>
           <button class="pause-btn" data-act="select" type="button">Return to Main Menu <small>Select Hero</small></button>
+          <button class="pause-btn danger" data-act="open-reset" type="button">Reset Game <small>New Journey</small></button>
+        </div>
+      </div>
+
+      <div class="pause-view hidden" data-view="reset">
+        <p class="pause-warn">Erase your saved progress (story, crystals, bag &amp; realm upgrades) and restart from the very beginning?</p>
+        <div class="pause-list">
+          <button class="pause-btn danger" data-act="confirm-reset" type="button">Yes, Reset &amp; Start Fresh <small>New Game</small></button>
+          <button class="pause-btn primary" data-act="back-main" type="button">Cancel</button>
         </div>
       </div>
 
@@ -637,7 +646,7 @@ export function createHud({ container, state, inventory, callbacks }) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) resetJoy(); });
 
   // Pause sub-view switcher
-  const PAUSE_TITLES = { main: 'PAUSED', settings: 'SETTINGS', controls: 'CONTROLS', audio: 'AUDIO SETTINGS' };
+  const PAUSE_TITLES = { main: 'PAUSED', settings: 'SETTINGS', controls: 'CONTROLS', audio: 'AUDIO SETTINGS', reset: 'RESET GAME' };
   function setPauseView(viewName) {
     pauseTitle.textContent = PAUSE_TITLES[viewName] || 'PAUSED';
     pauseModal.querySelectorAll('.pause-view').forEach((v) => {
@@ -721,6 +730,11 @@ export function createHud({ container, state, inventory, callbacks }) {
   pauseModal.querySelector('[data-act="open-settings"]').addEventListener('click', () => setPauseView('settings'));
   pauseModal.querySelector('[data-act="open-controls"]').addEventListener('click', () => setPauseView('controls'));
   pauseModal.querySelector('[data-act="open-audio"]').addEventListener('click', () => setPauseView('audio'));
+  pauseModal.querySelector('[data-act="open-reset"]').addEventListener('click', () => setPauseView('reset'));
+  pauseModal.querySelector('[data-act="confirm-reset"]').addEventListener('click', () => {
+    try { localStorage.removeItem('elysium_save_v1'); } catch {}
+    window.location.href = `${window.location.pathname}?reset=1`;
+  });
   pauseModal.querySelectorAll('[data-act="back-main"]').forEach((btn) => {
     btn.addEventListener('click', () => setPauseView('main'));
   });

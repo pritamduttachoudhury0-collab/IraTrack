@@ -463,6 +463,9 @@ canvas.webgl { position: fixed; inset: 0; width: 100%; height: 100%; display: bl
   display: flex; justify-content: space-between; align-items: center;
 }
 .pause-btn.primary { background: linear-gradient(180deg, var(--blue-hi), var(--blue-deep)); border-color: var(--gold-hi); }
+.pause-btn.danger { background: rgba(110, 26, 36, 0.88); border-color: rgba(255, 118, 128, 0.72); color: #ffe4e6; }
+.pause-btn.danger small { color: #ffb8bf; }
+.pause-warn { margin: 2px 0 12px; font-size: 12.5px; line-height: 1.45; color: #ffe4e6; background: rgba(96, 22, 32, 0.55); border: 1px solid rgba(255, 118, 128, 0.42); border-radius: 10px; padding: 10px 12px; }
 .pause-btn small { color: #b8d2f8; font-weight: 500; font-size: 11px; }
 
 .setting-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; background: rgba(20, 38, 76, 0.72); border: 1px solid rgba(110, 140, 194, 0.35); }
