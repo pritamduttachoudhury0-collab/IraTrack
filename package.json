@@ -1,17 +1,18 @@
 {
-  "name": "elysium-fall-of-heaven",
-  "version": "1.0.0",
+  "name": "3dbridge",
   "private": true,
-  "type": "module",
+  "version": "2.0.0",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 4173",
+    "dev": "vite",
+    "prebuild": "node scripts/gen-assets.mjs",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 4173"
+    "preview": "node scripts/preview.mjs",
+    "img2glb": "node scripts/img2glb.mjs"
   },
   "dependencies": {
     "three": "0.160.0"
   },
   "devDependencies": {
-    "vite": "6.4.6"
+    "vite": "^6.0.3"
   }
 }
